@@ -298,6 +298,7 @@ class IntegrationApiServer:
                         self._send(400, {"ok": False, "error": "invalid router_id"})
                         return
                     st = {
+                        "routing": body.get("routing") if isinstance(body.get("routing"), dict) else {},
                         "podkop": body.get("podkop") if isinstance(body.get("podkop"), dict) else {},
                         "tailscale": body.get("tailscale") if isinstance(body.get("tailscale"), dict) else {},
                         "health": body.get("health") if isinstance(body.get("health"), dict) else {},

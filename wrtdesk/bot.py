@@ -255,8 +255,12 @@ class WrtDeskBot:
         if not r.online:
             return True
         is_mesh_sat = "mesh" in r.id.lower()
-        if "podkop" in self.diag.enabled_actions and r.podkop and not r.podkop.get("singbox_up") and not is_mesh_sat:
-            return True
+        if "podkop" in self.diag.enabled_actions and not is_mesh_sat:
+            if r.routing and r.routing.get("engine") not in (None, "", "none"):
+                if not r.routing.get("up"):
+                    return True
+            elif r.podkop and not r.podkop.get("singbox_up"):
+                return True
         ov = r.health.get("overlay_pct") if r.health else None
         if isinstance(ov, (int, float)) and ov >= 80:
             return True

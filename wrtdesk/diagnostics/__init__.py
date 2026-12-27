@@ -179,9 +179,15 @@ class DiagnosticEngine:
 
     def get_proxy_nodes(self, router_id: str) -> tuple[bool, str]:
         script = (
+            "sec=$(sed -n 's/.*\"clash_api_secret\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' /etc/tachyon/tachyon.json 2>/dev/null | head -n1); "
+            "if [ -z \"$sec\" ]; then sec=$(sed -n 's/.*\"secret\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' /etc/sing-box/config.json 2>/dev/null | head -n1); fi; "
             "lan=$(uci -q get network.lan.ipaddr 2>/dev/null || echo ''); "
             "for h in 127.0.0.1 $lan; do "
-            "  out=$(curl -fsS --max-time 4 \"http://${h}:9090/proxies\" 2>/dev/null || true); "
+            "  if [ -n \"$sec\" ]; then "
+            "    out=$(curl -fsS --max-time 4 -H \"Authorization: Bearer $sec\" \"http://${h}:9090/proxies\" 2>/dev/null || true); "
+            "  else "
+            "    out=$(curl -fsS --max-time 4 \"http://${h}:9090/proxies\" 2>/dev/null || true); "
+            "  fi; "
             "  if [ -n \"$out\" ]; then printf '%s' \"$out\"; exit 0; fi; "
             "done; "
             "echo 'NO_CLASH_API'; exit 1"
