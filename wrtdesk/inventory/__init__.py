@@ -23,6 +23,7 @@ class RouterRecord:
     release: str = "—"
     uptime: int = 0
     temp: str = "—"
+    routing: dict[str, Any] = field(default_factory=dict)
     podkop: dict[str, Any] = field(default_factory=dict)
     tailscale: dict[str, Any] = field(default_factory=dict)
     health: dict[str, Any] = field(default_factory=dict)

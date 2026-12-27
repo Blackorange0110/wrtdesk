@@ -45,6 +45,7 @@ class AgentInventory(BaseInventoryProvider):
                 release=str(row["release"] or "—"),
                 uptime=int(row["uptime"] or 0),
                 temp=str(row["temp"] or "—"),
+                routing=dict(st.get("routing") or ({"engine": "podkop", "up": bool((st.get("podkop") or {}).get("singbox_up"))} if st.get("podkop") else {})),
                 podkop=dict(st.get("podkop") or {}),
                 tailscale=dict(st.get("tailscale") or {}),
                 health=dict(st.get("health") or {}),

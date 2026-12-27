@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import subprocess
 from typing import Any
@@ -10,6 +11,7 @@ from ..config import AppConfig, is_valid_router_id
 from ..inventory import CompositeInventory, RouterRecord
 
 SAFE_URL_RE = re.compile(r"^https?://[A-Za-z0-9._:/?#\[\]@!$&'()*+,;=%-]+$")
+SAFE_DOMAIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,118}[A-Za-z0-9]$")
 
 
 class DiagnosticEngine:
@@ -88,10 +90,14 @@ class DiagnosticEngine:
     def run_vpn_check(self, router_id: str) -> dict[str, Any]:
         eps = self._endpoints()
         parts = [
-            "sb=$(podkop get_sing_box_status 2>/dev/null || echo '{}'); ",
+            "if command -v tachyon >/dev/null 2>&1; then "
+            "  sb=$(tachyon get_tachyon_core_status 2>/dev/null || (pgrep -f 'tachyon-core|sing-box' >/dev/null && echo '{\"engine\":\"tachyon\",\"running\":1}' || echo '{\"engine\":\"tachyon\",\"running\":0}')); "
+            "elif command -v podkop >/dev/null 2>&1; then "
+            "  sb=$(podkop get_sing_box_status 2>/dev/null || echo '{}'); "
+            "else sb='{}'; fi; ",
             "ts=$(ip -4 addr show tailscale0 2>/dev/null | awk '/inet/{print $2}' | head -n1); ",
             "whits=$(logread 2>/dev/null | grep -ciE 'local deauth request|Prune association' || true); [ -n \"$whits\" ] || whits=0; ",
-            "serr=$(logread 2>/dev/null | grep -i 'sing-box' | grep -iE 'timeout|refused|failed|fatal' | grep -v 'error code 0' | tail -n 3 | tr '\\n' ';'); ",
+            "serr=$(logread 2>/dev/null | grep -iE 'sing-box|tachyon' | grep -iE 'timeout|refused|failed|fatal' | grep -v 'error code 0' | tail -n 3 | tr '\\n' ';'); ",
         ]
         for idx, (_, url) in enumerate(eps):
             parts.append(
@@ -142,12 +148,136 @@ class DiagnosticEngine:
 
     def repair_podkop(self, router_id: str) -> tuple[bool, str]:
         if "podkop" not in self.enabled_actions:
-            return False, "Модуль podkop отключён в конфигурации."
-        return self._run_remote(
-            router_id,
-            "podkop_restart",
-            "/usr/bin/podkop restart </dev/null >/dev/null 2>&1 && sleep 3 && podkop get_sing_box_status",
-            timeout=75,
+            return False, "Модуль маршрутизации (Podkop/Tachyon) отключён в конфигурации."
+        script = (
+            "if command -v tachyon >/dev/null 2>&1; then "
+            "  if [ -x /etc/init.d/tachyon ] && grep -q 'reload_service' /etc/init.d/tachyon 2>/dev/null; then "
+            "    (/etc/init.d/tachyon reload </dev/null >/dev/null 2>&1 || /etc/init.d/tachyon restart </dev/null >/dev/null 2>&1); "
+            "  else "
+            "    /usr/bin/tachyon restart </dev/null >/dev/null 2>&1; "
+            "  fi; "
+            "  sleep 3; "
+            "  echo -n 'ENGINE=tachyon '; "
+            "  (tachyon get_tachyon_core_status 2>/dev/null || (pgrep -f 'tachyon-core|sing-box' >/dev/null && echo 'running' || echo 'stopped')); "
+            "elif command -v podkop >/dev/null 2>&1; then "
+            "  /usr/bin/podkop restart </dev/null >/dev/null 2>&1 && sleep 3 && echo -n 'ENGINE=podkop ' && podkop get_sing_box_status; "
+            "else "
+            "  echo 'NO_ENGINE'; exit 1; "
+            "fi"
+        )
+        return self._run_remote(router_id, "routing_restart", script, timeout=75)
+
+    def update_lists(self, router_id: str) -> tuple[bool, str]:
+        script = (
+            "if command -v tachyon >/dev/null 2>&1; then "
+            "  (tachyon list_update </dev/null >/dev/null 2>&1 || /etc/init.d/tachyon reload </dev/null >/dev/null 2>&1) && echo 'Tachyon: списки обновлены'; "
+            "elif command -v podkop >/dev/null 2>&1; then "
+            "  podkop list_update </dev/null >/dev/null 2>&1 && echo 'Podkop: списки обновлены'; "
+            "else echo 'На роутере не найден Tachyon или Podkop'; exit 1; fi"
+        )
+        return self._run_remote(router_id, "list_update", script, timeout=75)
+
+    def get_proxy_nodes(self, router_id: str) -> tuple[bool, str]:
+        script = (
+            "lan=$(uci -q get network.lan.ipaddr 2>/dev/null || echo ''); "
+            "for h in 127.0.0.1 $lan; do "
+            "  out=$(curl -fsS --max-time 4 \"http://${h}:9090/proxies\" 2>/dev/null || true); "
+            "  if [ -n \"$out\" ]; then printf '%s' \"$out\"; exit 0; fi; "
+            "done; "
+            "echo 'NO_CLASH_API'; exit 1"
+        )
+        ok, raw = self._run_remote(router_id, "proxy_nodes", script, timeout=12)
+        if not ok or not raw or raw.startswith("NO_CLASH_API"):
+            return False, "Clash API (:9090) не включён на этом роутере (yacd/dashboard отключён)."
+        try:
+            data = json.loads(raw)
+            proxies = data.get("proxies") or {}
+        except Exception as e:
+            return False, f"Ошибка разбора Clash API: {e}"
+
+        groups: list[str] = []
+        for name, info in sorted(proxies.items()):
+            if not isinstance(info, dict):
+                continue
+            ptype = str(info.get("type") or "")
+            if ptype not in ("URLTest", "Selector", "Fallback", "LoadBalance"):
+                continue
+            now = str(info.get("now") or "—")
+            # Try to find latency of currently selected outbound
+            delay_txt = ""
+            sel = proxies.get(now) if isinstance(proxies.get(now), dict) else None
+            hist = (sel.get("history") if sel else None) or info.get("history") or []
+            if isinstance(hist, list) and hist:
+                d_ms = hist[-1].get("delay")
+                if isinstance(d_ms, (int, float)) and d_ms > 0:
+                    delay_txt = f" ({int(d_ms)} ms)"
+            groups.append(f"• {name} [{ptype}] → {now}{delay_txt}")
+        if not groups:
+            return True, "Clash API активен, но активных прокси-групп (URLTest/Selector) не найдено."
+        return True, f"🌐 Прокси-группы ({router_id}):\n" + "\n".join(groups[:25])
+
+    def check_domain_route(self, router_id: str, domain: str) -> tuple[bool, str]:
+        dom = (domain or "").strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0].split(":")[0]
+        if not SAFE_DOMAIN_RE.match(dom):
+            return False, "Некорректный домен. Пример: youtube.com или sber.ru"
+        script = (
+            f"ip=$(nslookup -type=A '{dom}' 127.0.0.1 2>/dev/null | awk '/^Address:/ && $2!=\"127.0.0.1\"{{print $2; exit}}'); "
+            f"if [ -z \"$ip\" ]; then ip=$(nslookup '{dom}' 127.0.0.1 2>/dev/null | awk '/Address/ && !/127\\.0\\.0\\.1/ && !/#53/{{print $NF; exit}}'); fi; "
+            f"http=$(curl -s --max-time 6 -o /dev/null -w '%{{http_code}}/%{{time_total}}s' 'https://{dom}/' 2>/dev/null || echo '000/0s'); "
+            f"echo \"IP=$ip\"; echo \"HTTP=$http\""
+        )
+        ok, out = self._run_remote(router_id, "route_check", script, timeout=15)
+        if not ok:
+            return False, f"Ошибка проверки на {router_id}: {out}"
+        ip_val, http_val = "", ""
+        for ln in out.splitlines():
+            if ln.startswith("IP="):
+                ip_val = ln[3:].strip()
+            elif ln.startswith("HTTP="):
+                http_val = ln[5:].strip()
+        is_fakeip = ip_val.startswith("198.18.") or ip_val.startswith("198.19.")
+        route_txt = "🔀 Через прокси (FakeIP)" if is_fakeip else ("➡️ Напрямую (Direct)" if ip_val else "❓ Не удалось разрешить DNS")
+        return True, (
+            f"🧭 Маршрут {dom} ({router_id}):\n"
+            f"• DNS IP: {ip_val or '—'}\n"
+            f"• Маршрут: {route_txt}\n"
+            f"• HTTPS с роутера: {http_val or '—'}"
+        )
+
+    def get_global_check(self, router_id: str) -> tuple[bool, str]:
+        script = (
+            "if command -v tachyon >/dev/null 2>&1; then "
+            "  eng='Tachyon'; "
+            "  ver=$(tachyon --version 2>/dev/null | head -n1 || echo 'v1/v2'); "
+            "  core=$(pgrep -f 'tachyon-core|sing-box' >/dev/null && echo 'UP' || echo 'DOWN'); "
+            "elif command -v podkop >/dev/null 2>&1; then "
+            "  eng='Podkop'; "
+            "  ver=$(podkop show_version 2>/dev/null | head -n1 || echo 'installed'); "
+            "  core=$(pgrep sing-box >/dev/null && echo 'UP' || echo 'DOWN'); "
+            "else eng='None'; ver='—'; core='—'; fi; "
+            "fip=$(nslookup -type=A youtube.com 127.0.0.1 2>/dev/null | awk '/Address/ && /198\\.1[89]\\./{print $NF; exit}'); "
+            "nft_t=$(nft list tables 2>/dev/null | awk '{print $3}' | tr '\\n' ', ' | sed 's/, $//'); "
+            "ram=$(free -m 2>/dev/null | awk '/Mem:/{printf \"%s/%s MB\", $3, $2}'); "
+            "ov=$(df -h /overlay 2>/dev/null | awk 'NR==2{print $5}'); "
+            "echo \"ENG=$eng ($ver)\"; echo \"CORE=$core\"; echo \"FAKEIP=${fip:-no}\"; echo \"NFT=$nft_t\"; echo \"RAM=$ram | Overlay $ov\""
+        )
+        ok, out = self._run_remote(router_id, "global_check", script, timeout=15)
+        if not ok:
+            return False, f"Ошибка Global Check: {out}"
+        kv = {}
+        for ln in out.splitlines():
+            if "=" in ln:
+                k, v = ln.split("=", 1)
+                kv[k.strip()] = v.strip()
+        core_ico = "✅" if kv.get("CORE") == "UP" else "❌"
+        fip_ico = "✅" if kv.get("FAKEIP", "no") != "no" else "⚠️"
+        return True, (
+            f"🩺 Global Check ({router_id})\n"
+            f"• Движок: {kv.get('ENG', '—')}\n"
+            f"• Ядро: {core_ico} {kv.get('CORE', '—')}\n"
+            f"• FakeIP (youtube.com): {fip_ico} {kv.get('FAKEIP', '—')}\n"
+            f"• NFT таблицы: {kv.get('NFT', '—')}\n"
+            f"• Ресурсы: {kv.get('RAM', '—')}"
         )
 
     def repair_split5g(self, router_id: str) -> tuple[bool, str]:

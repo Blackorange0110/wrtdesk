@@ -57,8 +57,15 @@ public final class ApiClient {
     }
 
     public JSONObject runAction(String routerId, String action) throws Exception {
+        return runActionWithExtra(routerId, action, null, null);
+    }
+
+    public JSONObject runActionWithExtra(String routerId, String action, String extraKey, String extraVal) throws Exception {
         JSONObject body = new JSONObject();
         body.put("action", action);
+        if (extraKey != null && extraVal != null) {
+            body.put(extraKey, extraVal);
+        }
         String enc = URLEncoder.encode(routerId, "UTF-8");
         return request("POST", "/api/v1/routers/" + enc + "/action", body, 85000);
     }

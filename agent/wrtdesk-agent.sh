@@ -32,16 +32,25 @@ collect_and_send() {
     overlay_pct="$(df /overlay 2>/dev/null | awk 'NR==2{gsub("%","",$5); print $5}' || echo 0)"
     [ -n "$overlay_pct" ] || overlay_pct=0
 
-    sb_up="false"
-    if pgrep sing-box >/dev/null 2>&1; then
-        sb_up="true"
+    rt_engine="none"
+    rt_up="false"
+    if command -v tachyon >/dev/null 2>&1; then
+        rt_engine="tachyon"
+        if pgrep -f 'tachyon-core|sing-box' >/dev/null 2>&1; then
+            rt_up="true"
+        fi
+    elif command -v podkop >/dev/null 2>&1; then
+        rt_engine="podkop"
+        if pgrep sing-box >/dev/null 2>&1; then
+            rt_up="true"
+        fi
     fi
 
     ts_ip="$(ip -4 addr show tailscale0 2>/dev/null | awk '/inet/{split($2,a,"/"); print a[1]; exit}' || echo '')"
     ts_run="false"
     [ -n "$ts_ip" ] && ts_run="true"
 
-    payload="$(printf '{"router_id":"%s","name":"%s","ssh_host":"%s","ssh_port":%s,"ssh_user":"%s","model":"%s","release":"%s","uptime":%s,"temp":"%s","podkop":{"singbox_up":%s},"tailscale":{"running":%s,"ip":"%s"},"health":{"overlay_pct":%s}}' \
+    payload="$(printf '{"router_id":"%s","name":"%s","ssh_host":"%s","ssh_port":%s,"ssh_user":"%s","model":"%s","release":"%s","uptime":%s,"temp":"%s","routing":{"engine":"%s","up":%s},"podkop":{"singbox_up":%s},"tailscale":{"running":%s,"ip":"%s"},"health":{"overlay_pct":%s}}' \
         "$(json_escape "$ROUTER_ID")" \
         "$(json_escape "$ROUTER_NAME")" \
         "$(json_escape "$SSH_HOST")" \
@@ -51,7 +60,9 @@ collect_and_send() {
         "$(json_escape "$release")" \
         "$uptime_s" \
         "$(json_escape "$temp")" \
-        "$sb_up" \
+        "$(json_escape "$rt_engine")" \
+        "$rt_up" \
+        "$rt_up" \
         "$ts_run" \
         "$(json_escape "$ts_ip")" \
         "$overlay_pct")"

@@ -181,12 +181,19 @@ class WrtDeskBot:
         ]
         row2: list[dict[str, Any]] = []
         if "podkop" in self.diag.enabled_actions:
-            row2.append({"text": "🔄 Podkop", "callback_data": f"fix:podkop:{router_id}"})
+            row2.append({"text": "🔄 VPN (Podkop/Tachyon)", "callback_data": f"fix:podkop:{router_id}"})
         if "dns" in self.diag.enabled_actions:
             row2.append({"text": "🔁 DNS", "callback_data": f"fix:dns:{router_id}"})
         if row2:
             rows.append(row2)
-        row3: list[dict[str, Any]] = []
+        if "podkop" in self.diag.enabled_actions:
+            rows.append(
+                [
+                    {"text": "🌐 Прокси-узлы", "callback_data": f"fix:proxies:{router_id}"},
+                    {"text": "📥 Списки", "callback_data": f"fix:lists:{router_id}"},
+                ]
+            )
+        row3: list[dict[str, Any]] = [{"text": "🩺 Global Check", "callback_data": f"fix:gcheck:{router_id}"}]
         if "split5g" in self.diag.enabled_actions:
             row3.append({"text": "📶 Разделить 5G", "callback_data": f"fix:split5g:{router_id}"})
         if row3:
@@ -859,6 +866,19 @@ class WrtDeskBot:
             self._send_mobile_connect(chat_id, None, uid, thread_id)
             return True
 
+        if cmd_text.startswith("/route"):
+            parts = cmd_text.split()
+            if len(parts) < 3:
+                self.tg.send_msg(chat_id, "Использование: <code>/route &lt;router_id&gt; &lt;domain&gt;</code>\nНапример: <code>/route my-router-nx62 youtube.com</code>", thread_id=thread_id)
+                return True
+            rid_r, dom_r = parts[1].strip(), parts[2].strip()
+            if rid_r not in self.inventory.list_routers():
+                self.tg.send_msg(chat_id, f"❌ Роутер <code>{html.escape(rid_r)}</code> не найден.", thread_id=thread_id)
+                return True
+            ok, out = self.diag.check_domain_route(rid_r, dom_r)
+            self.tg.send_msg(chat_id, f"<pre>{html.escape(out)}</pre>", reply_markup=self.admin_router_kb(rid_r), thread_id=thread_id)
+            return True
+
         if cmd_text.startswith("/bind"):
             parts = cmd_text.split(None, 1)
             if len(parts) < 2:
@@ -1280,12 +1300,26 @@ class WrtDeskBot:
             d = self.diag.run_vpn_check(rid)
             self.tg.edit_msg(chat_id, msg_id, format_diag_report(rid, d), reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
         elif action == "podkop":
-            self.tg.answer_cb(cb_id, "Перезапускаю Podkop...")
-            self.tg.edit_msg(chat_id, msg_id, f"🔄 <b>Перезапускаю Podkop на <code>{html.escape(rid)}</code>...</b>", thread_id=thread_id)
+            self.tg.answer_cb(cb_id, "Перезапускаю VPN-службу...")
+            self.tg.edit_msg(chat_id, msg_id, f"🔄 <b>Перезапускаю Podkop/Tachyon на <code>{html.escape(rid)}</code>...</b>", thread_id=thread_id)
             ok, out = self.diag.repair_podkop(rid)
-            self.storage.log_audit(uid, rid, "podkop_restart", ok, out)
+            self.storage.log_audit(uid, rid, "routing_restart", ok, out)
             d = self.diag.run_vpn_check(rid)
-            self.tg.edit_msg(chat_id, msg_id, f"{'✅' if ok else '❌'} <b>Podkop restart ({html.escape(rid)})</b>\n\n{format_diag_report(rid, d)}", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
+            self.tg.edit_msg(chat_id, msg_id, f"{'✅' if ok else '❌'} <b>VPN restart ({html.escape(rid)})</b>\n\n{format_diag_report(rid, d)}", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
+        elif action == "lists":
+            self.tg.answer_cb(cb_id, "Обновляю списки...")
+            self.tg.edit_msg(chat_id, msg_id, f"📥 <b>Обновляю списки на <code>{html.escape(rid)}</code>...</b>", thread_id=thread_id)
+            ok, out = self.diag.update_lists(rid)
+            self.storage.log_audit(uid, rid, "list_update", ok, out)
+            self.tg.edit_msg(chat_id, msg_id, f"{'✅' if ok else '❌'} <b>Обновление списков ({html.escape(rid)}):</b>\n<code>{html.escape(out)}</code>", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
+        elif action == "proxies":
+            self.tg.answer_cb(cb_id, "Читаю прокси-узлы...")
+            ok, out = self.diag.get_proxy_nodes(rid)
+            self.tg.edit_msg(chat_id, msg_id, f"<pre>{html.escape(out)}</pre>", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
+        elif action == "gcheck":
+            self.tg.answer_cb(cb_id, "Запускаю Global Check...")
+            ok, out = self.diag.get_global_check(rid)
+            self.tg.edit_msg(chat_id, msg_id, f"<pre>{html.escape(out)}</pre>", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
         elif action == "split5g":
             self.tg.answer_cb(cb_id, "Разделяю 5 GHz...")
             ok, out = self.diag.repair_split5g(rid)

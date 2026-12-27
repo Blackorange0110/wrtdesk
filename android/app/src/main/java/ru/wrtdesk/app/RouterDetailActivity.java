@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.text.Html;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -140,10 +141,33 @@ public class RouterDetailActivity extends Activity {
         addActionRow(content, "⚡ Проверить интернет", "diag", Color.parseColor("#112B45"), UiKit.ACCENT_BLUE,
                 "📶 Сети Wi-Fi", "wifi_info", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
 
-        // Section 2: Services & Diagnostics
-        content.addView(UiKit.sectionHeader(this, "Службы и диагностика"));
-        addActionRow(content, "🔄 Перезапуск Podkop", "podkop_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
+        // Section 2: Services & Routing (Podkop / Tachyon)
+        content.addView(UiKit.sectionHeader(this, "Службы и маршрутизация"));
+        addActionRow(content, "🔄 Перезапуск VPN", "routing_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
                 "🔁 Перезапуск DNS", "dns_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        addActionRow(content, "🌐 Прокси-узлы", "proxy_nodes", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
+                "📥 Обновить списки", "list_update", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+
+        LinearLayout routeRow = new LinearLayout(this);
+        routeRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = UiKit.dp(this, 8);
+        routeRow.setLayoutParams(rlp);
+
+        TextView btnRoute = UiKit.pillButton(this, "🧭 Маршрут домена", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        LinearLayout.LayoutParams rp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        rp1.rightMargin = UiKit.dp(this, 8);
+        btnRoute.setLayoutParams(rp1);
+        btnRoute.setOnClickListener(v -> promptDomainRoute());
+        routeRow.addView(btnRoute);
+
+        TextView btnGcheck = UiKit.pillButton(this, "🩺 Global Check", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        btnGcheck.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnGcheck.setOnClickListener(v -> triggerAction("global_check", "Global Check"));
+        routeRow.addView(btnGcheck);
+        content.addView(routeRow);
+
         addActionRow(content, "📶 Разделить 5G", "split5g", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
                 "📋 Логи и RAM", "logs", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
 
@@ -239,8 +263,8 @@ public class RouterDetailActivity extends Activity {
                 String low = raw.toLowerCase(Locale.US);
                 boolean isNetInterrupt = low.contains("timeout") || low.contains("timed out")
                         || low.contains("reset") || low.contains("eof") || low.contains("broken pipe");
-                boolean isRestartAct = "podkop_restart".equals(action) || "dns_restart".equals(action)
-                        || "tailscale_fix".equals(action) || "auto_repair".equals(action);
+                boolean isRestartAct = "podkop_restart".equals(action) || "routing_restart".equals(action)
+                        || "dns_restart".equals(action) || "list_update".equals(action) || "auto_repair".equals(action);
                 String msg = (isNetInterrupt && isRestartAct)
                         ? "⏱ Связь прервалась во время перезапуска (" + raw + ").\n\n"
                         + "Если телефон сейчас подключён через этот же роутер — это нормально: перезапуск Podkop/DNS на пару секунд сбрасывает текущую сессию, но команда завершается на роутере.\n\n"
@@ -320,6 +344,38 @@ public class RouterDetailActivity extends Activity {
             cm.setPrimaryClip(ClipData.newPlainText(label, text));
             Toast.makeText(this, "Скопировано в буфер", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void promptDomainRoute() {
+        EditText input = new EditText(this);
+        input.setHint("youtube.com или sber.ru");
+        input.setText("youtube.com");
+        input.setSingleLine(true);
+        int pad = UiKit.dp(this, 16);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(input, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle("🧭 Проверка маршрута домена")
+                .setMessage("Проверит FakeIP / Direct и доступность HTTPS с роутера " + routerId)
+                .setView(box)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Проверить", (d, w) -> {
+                    String dom = input.getText().toString().trim();
+                    if (dom.isEmpty()) return;
+                    outputBox.setText("⏳ Проверяю маршрут для " + dom + "...");
+                    exec.execute(() -> {
+                        try {
+                            JSONObject res = api.runActionWithExtra(routerId, "route_check", "domain", dom);
+                            String formatted = formatResult("route_check", res);
+                            mainHandler.post(() -> outputBox.setText(formatted));
+                        } catch (Exception e) {
+                            mainHandler.post(() -> outputBox.setText("❌ Ошибка: " + e.getMessage()));
+                        }
+                    });
+                })
+                .show();
     }
 
     private void confirmReboot() {

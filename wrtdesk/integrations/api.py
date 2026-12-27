@@ -205,6 +205,7 @@ class IntegrationApiServer:
                                 "release": r.release,
                                 "uptime": r.uptime,
                                 "temp": r.temp,
+                                "routing": r.routing,
                                 "podkop": r.podkop,
                                 "tailscale": r.tailscale,
                                 "health": r.health,
@@ -265,6 +266,7 @@ class IntegrationApiServer:
                                 "release": r.release,
                                 "uptime": r.uptime,
                                 "temp": r.temp,
+                                "routing": r.routing,
                                 "podkop": r.podkop,
                                 "health": r.health,
                                 "owners": bot.storage.get_router_owners(rid),
@@ -426,9 +428,27 @@ class IntegrationApiServer:
                         bot.storage.log_audit(0, rid, "api:auto_repair", ok, out[:200])
                         self._send(200, {"ok": ok, "action": action, "output": out})
                         return
-                    if action == "podkop_restart":
+                    if action in ("podkop_restart", "routing_restart"):
                         ok, out = bot.diag.repair_podkop(rid)
-                        bot.storage.log_audit(0, rid, "api:podkop_restart", ok, out[:200])
+                        bot.storage.log_audit(0, rid, "api:routing_restart", ok, out[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "list_update":
+                        ok, out = bot.diag.update_lists(rid)
+                        bot.storage.log_audit(0, rid, "api:list_update", ok, out[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "proxy_nodes":
+                        ok, out = bot.diag.get_proxy_nodes(rid)
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "route_check":
+                        dom = str(body.get("domain") or "").strip()
+                        ok, out = bot.diag.check_domain_route(rid, dom)
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "global_check":
+                        ok, out = bot.diag.get_global_check(rid)
                         self._send(200, {"ok": ok, "action": action, "output": out})
                         return
                     if action == "dns_restart":

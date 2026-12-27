@@ -460,8 +460,18 @@ public class MainActivity extends Activity {
                 int ov = health.optInt("overlay_pct");
                 chips.addView(UiKit.miniChip(this, "💾 " + ov + "%", ov >= 80 ? UiKit.ACCENT_AMBER : UiKit.TEXT_PRIMARY));
             }
+            JSONObject routing = r.optJSONObject("routing");
             JSONObject podkop = r.optJSONObject("podkop");
-            if (podkop != null && podkop.has("singbox_up")) {
+            if (routing != null && !routing.optString("engine", "").isEmpty() && !"none".equals(routing.optString("engine"))) {
+                boolean up = routing.optBoolean("up");
+                String eng = "tachyon".equalsIgnoreCase(routing.optString("engine")) ? "Tachyon" : "Podkop";
+                boolean isMeshSat = id.toLowerCase(Locale.US).contains("mesh") && !up;
+                if (isMeshSat) {
+                    chips.addView(UiKit.miniChip(this, "Mesh", UiKit.TEXT_SECONDARY));
+                } else {
+                    chips.addView(UiKit.miniChip(this, up ? eng + " ✓" : eng + " ✕", up ? UiKit.ACCENT_GREEN : UiKit.ACCENT_RED));
+                }
+            } else if (podkop != null && podkop.has("singbox_up")) {
                 boolean up = podkop.optBoolean("singbox_up");
                 boolean isMeshSat = id.toLowerCase(Locale.US).contains("mesh") && !up;
                 if (isMeshSat) {

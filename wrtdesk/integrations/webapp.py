@@ -157,10 +157,18 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       <button class="btn" data-act="wifi_info" data-lbl="Сети Wi-Fi">📶 Сети Wi-Fi</button>
     </div>
 
-    <div class="sec">Службы и диагностика</div>
+    <div class="sec">Службы и маршрутизация</div>
     <div class="grid2">
-      <button class="btn" data-act="podkop_restart" data-lbl="Перезапуск Podkop">🔄 Перезапуск Podkop</button>
+      <button class="btn" data-act="routing_restart" data-lbl="Перезапуск Podkop / Tachyon">🔄 Перезапуск VPN</button>
       <button class="btn" data-act="dns_restart" data-lbl="Перезапуск DNS">🔁 Перезапуск DNS</button>
+    </div>
+    <div class="grid2">
+      <button class="btn" data-act="proxy_nodes" data-lbl="Прокси-узлы (Clash API)">🌐 Прокси-узлы</button>
+      <button class="btn" data-act="list_update" data-lbl="Обновление списков">📥 Обновить списки</button>
+    </div>
+    <div class="grid2">
+      <button class="btn" id="btn-route">🧭 Маршрут домена</button>
+      <button class="btn" data-act="global_check" data-lbl="Global Check">🩺 Global Check</button>
     </div>
     <div class="grid2">
       <button class="btn" data-act="split5g" data-lbl="Разделить 5G">📶 Разделить 5G</button>
@@ -326,7 +334,14 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
           const ov = r.health.overlay_pct;
           badges.push(`<span class="badge" style="color:${ov>=80?'var(--amber)':'var(--text)'}">💾 ${ov}%</span>`);
         }
-        if (r.podkop && r.podkop.singbox_up != null) {
+        const rt = r.routing || {};
+        if (rt.engine && rt.engine !== 'none') {
+          const up = !!rt.up;
+          const engLbl = rt.engine === 'tachyon' ? 'Tachyon' : 'Podkop';
+          const isMesh = String(r.id).toLowerCase().includes('mesh') && !up;
+          if (isMesh) badges.push(`<span class="badge" style="color:var(--sub)">Mesh</span>`);
+          else badges.push(`<span class="badge" style="color:${up?'var(--green)':'var(--red)'}">${engLbl} ${up?'✓':'✕'}</span>`);
+        } else if (r.podkop && r.podkop.singbox_up != null) {
           const up = !!r.podkop.singbox_up;
           const isMesh = String(r.id).toLowerCase().includes('mesh') && !up;
           if (isMesh) badges.push(`<span class="badge" style="color:var(--sub)">Mesh</span>`);
@@ -384,13 +399,25 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
         out.textContent = formatActionRes(act, res);
       } catch(e) {
         const m = e.name === 'AbortError' ? 'timeout (85s)' : e.message;
-        const isRest = ['podkop_restart','dns_restart','auto_repair'].includes(act);
+        const isRest = ['podkop_restart','routing_restart','dns_restart','auto_repair','list_update'].includes(act);
         out.textContent = isRest
           ? `⏱ Связь прервалась во время перезапуска (${m}).\n\nЕсли вы подключены через этот же роутер — это нормально: команда завершается на роутере. Нажмите «⚡ Проверить интернет» через 5–10 сек.`
           : `❌ Ошибка: ${m}`;
       }
     };
   });
+
+  document.getElementById('btn-route').onclick = async () => {
+    if (!curRouter) return;
+    const dom = (prompt('Введите домен для проверки маршрута (например youtube.com или sber.ru):', 'youtube.com') || '').trim();
+    if (!dom) return;
+    const out = document.getElementById('d-out');
+    out.textContent = `⏳ Проверяю маршрут для ${dom}...`;
+    try {
+      const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/action`, {action: 'route_check', domain: dom}, 20000);
+      out.textContent = formatActionRes('route_check', res);
+    } catch(e) { out.textContent = '❌ Ошибка: ' + e.message; }
+  };
 
   document.getElementById('btn-bind').onclick = async () => {
     if (!curRouter) return;
