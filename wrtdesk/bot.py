@@ -231,8 +231,6 @@ class WrtDeskBot:
         row3: list[dict[str, Any]] = []
         if "split5g" in self.diag.enabled_actions:
             row3.append({"text": "📶 Разделить 5G", "callback_data": f"fix:split5g:{router_id}"})
-        if "tailscale" in self.diag.enabled_actions:
-            row3.append({"text": "🌐 Tailscale", "callback_data": f"fix:ts:{router_id}"})
         if row3:
             rows.append(row3)
         row4 = [{"text": "🔗 Ссылка привязки", "callback_data": f"adm:genbind:{router_id}"}]

@@ -145,15 +145,7 @@ public class RouterDetailActivity extends Activity {
         addActionRow(content, "🔄 Перезапуск Podkop", "podkop_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
                 "🔁 Перезапуск DNS", "dns_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
         addActionRow(content, "📶 Разделить 5G", "split5g", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
-                "🌐 Починить Tailscale", "tailscale_fix", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
-
-        TextView btnLogs = UiKit.pillButton(this, "📋 Логи и память (RAM)", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
-        LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        logLp.topMargin = UiKit.dp(this, 8);
-        btnLogs.setLayoutParams(logLp);
-        btnLogs.setOnClickListener(v -> triggerAction("logs", "Логи и RAM"));
-        content.addView(btnLogs);
+                "📋 Логи и RAM", "logs", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
 
         // Section 3: Client & Device
         content.addView(UiKit.sectionHeader(this, "Клиент и устройство"));
