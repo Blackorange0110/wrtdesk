@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -13,7 +14,6 @@ import android.os.Looper;
 import android.text.Html;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -33,7 +33,7 @@ public class RouterDetailActivity extends Activity {
     private String routerId;
     private JSONObject router;
     private TextView outputBox;
-    private TextView statusBanner;
+    private String lastBindUrl = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -60,7 +60,7 @@ public class RouterDetailActivity extends Activity {
             return insets;
         });
 
-        // Top bar
+        // Header
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -82,29 +82,31 @@ public class RouterDetailActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0, UiKit.dp(this, 12), 0, UiKit.dp(this, 12));
+        content.setPadding(0, UiKit.dp(this, 12), 0, UiKit.dp(this, 16));
 
-        // Info card
+        // Telemetry card
         LinearLayout infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.VERTICAL);
         infoCard.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 12), UiKit.dp(this, 14), UiKit.dp(this, 12));
         infoCard.setBackground(UiKit.rounded(UiKit.CARD_BG, UiKit.CARD_BORDER, 14, this));
 
         boolean online = router.optBoolean("online");
-        statusBanner = new TextView(this);
-        statusBanner.setText(online ? "🟢 Онлайн" : "🔴 Оффлайн (" + UiKit.fmtAge(router.optLong("age_s")) + ")");
+        TextView statusBanner = new TextView(this);
+        statusBanner.setText(online ? "🟢 В сети и работает" : "🔴 Оффлайн (" + UiKit.fmtAge(router.optLong("age_s")) + ")");
         statusBanner.setTextColor(online ? UiKit.ACCENT_GREEN : UiKit.ACCENT_RED);
         statusBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         statusBanner.setTypeface(null, Typeface.BOLD);
         infoCard.addView(statusBanner);
 
         StringBuilder info = new StringBuilder();
-        info.append("ID: ").append(routerId).append(" (").append(router.optString("source", "agent")).append(")\n");
         info.append("Модель: ").append(router.optString("model", "—")).append(" · ").append(router.optString("release", "—")).append("\n");
-        info.append("Аптайм: ").append(UiKit.fmtUptime(router.optLong("uptime"))).append(" · Температура: ").append(router.optString("temp", "—"));
-        JSONObject health = router.optJSONObject("health");
-        if (health != null && health.has("overlay_pct")) {
-            info.append("\nПамять overlay: ").append(health.optInt("overlay_pct")).append("%");
+        if (online) {
+            info.append("Аптайм: ").append(UiKit.fmtUptime(router.optLong("uptime")))
+                    .append(" · Температура: ").append(router.optString("temp", "—"));
+            JSONObject health = router.optJSONObject("health");
+            if (health != null && health.has("overlay_pct")) {
+                info.append("\nПамять overlay: ").append(health.optInt("overlay_pct")).append("%");
+            }
         }
         JSONArray owners = router.optJSONArray("owners");
         if (owners != null && owners.length() > 0) {
@@ -119,32 +121,45 @@ public class RouterDetailActivity extends Activity {
             info.append("\nВладелец: ").append(ow);
         }
         TextView tvInfo = new TextView(this);
-        tvInfo.setText(info.toString());
+        tvInfo.setText(info.toString().trim());
         tvInfo.setTextColor(UiKit.TEXT_SECONDARY);
         tvInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tvInfo.setPadding(0, UiKit.dp(this, 6), 0, 0);
         infoCard.addView(tvInfo);
         content.addView(infoCard);
 
-        // Action buttons grid (2 columns)
-        addActionRow(content, "🛠 Автопочинка", "auto_repair", Color.parseColor("#0F3D2E"), UiKit.ACCENT_GREEN,
-                "🔍 Диагностика", "diag", Color.parseColor("#112B45"), UiKit.ACCENT_BLUE);
-        addActionRow(content, "📋 Логи и RAM", "logs", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
-                "📶 Сети Wi-Fi", "wifi_info", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
-        addActionRow(content, "🔄 Podkop", "podkop_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
-                "🔁 DNS", "dns_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
-        addActionRow(content, "📶 Разделить 5G", "split5g", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
-                "🌐 Tailscale", "tailscale_fix", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        // Section 1: Quick Actions
+        content.addView(UiKit.sectionHeader(this, "Быстрые действия"));
+        TextView btnAuto = UiKit.pillButton(this, "🛠 Автопочинка в 1 клик", Color.parseColor("#0F3D2E"), UiKit.ACCENT_GREEN);
+        btnAuto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        btnAuto.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 13), UiKit.dp(this, 14), UiKit.dp(this, 13));
+        btnAuto.setOnClickListener(v -> triggerAction("auto_repair", "Автопочинка"));
+        content.addView(btnAuto);
 
-        // Bind link + Reboot row
+        addActionRow(content, "⚡ Проверить интернет", "diag", Color.parseColor("#112B45"), UiKit.ACCENT_BLUE,
+                "📶 Сети Wi-Fi", "wifi_info", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+
+        // Section 2: Services & Diagnostics
+        content.addView(UiKit.sectionHeader(this, "Службы и диагностика"));
+        addActionRow(content, "🔄 Перезапуск Podkop", "podkop_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
+                "🔁 Перезапуск DNS", "dns_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        addActionRow(content, "📶 Разделить 5G", "split5g", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
+                "🌐 Починить Tailscale", "tailscale_fix", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+
+        TextView btnLogs = UiKit.pillButton(this, "📋 Логи и память (RAM)", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        logLp.topMargin = UiKit.dp(this, 8);
+        btnLogs.setLayoutParams(logLp);
+        btnLogs.setOnClickListener(v -> triggerAction("logs", "Логи и RAM"));
+        content.addView(btnLogs);
+
+        // Section 3: Client & Device
+        content.addView(UiKit.sectionHeader(this, "Клиент и устройство"));
         LinearLayout lastRow = new LinearLayout(this);
         lastRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams lrp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lrp.topMargin = UiKit.dp(this, 8);
-        lastRow.setLayoutParams(lrp);
 
-        TextView btnBind = UiKit.pillButton(this, "🔗 Ссылка /bind", UiKit.CARD_BG, UiKit.ACCENT_BLUE);
+        TextView btnBind = UiKit.pillButton(this, "🔗 Ссылка клиенту", UiKit.CARD_BG, UiKit.ACCENT_BLUE);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         blp.rightMargin = UiKit.dp(this, 8);
         btnBind.setLayoutParams(blp);
@@ -157,18 +172,30 @@ public class RouterDetailActivity extends Activity {
         lastRow.addView(btnReboot);
         content.addView(lastRow);
 
-        // Output console
+        // Output header + copy button
+        LinearLayout outHead = new LinearLayout(this);
+        outHead.setOrientation(LinearLayout.HORIZONTAL);
+        outHead.setGravity(Gravity.CENTER_VERTICAL);
+        outHead.setPadding(0, UiKit.dp(this, 14), 0, UiKit.dp(this, 6));
+
         TextView outLabel = new TextView(this);
-        outLabel.setText("Вывод операции:");
+        outLabel.setText("РЕЗУЛЬТАТ");
         outLabel.setTextColor(UiKit.TEXT_SECONDARY);
-        outLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        outLabel.setPadding(0, UiKit.dp(this, 14), 0, UiKit.dp(this, 6));
-        content.addView(outLabel);
+        outLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        outLabel.setTypeface(null, Typeface.BOLD);
+        outLabel.setLetterSpacing(0.08f);
+        outLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        outHead.addView(outLabel);
+
+        TextView btnCopy = UiKit.miniChip(this, "📋 Копировать", UiKit.ACCENT_BLUE);
+        btnCopy.setOnClickListener(v -> copyText("Результат WrtDesk", outputBox.getText().toString()));
+        outHead.addView(btnCopy);
+        content.addView(outHead);
 
         outputBox = new TextView(this);
-        outputBox.setText("Нажмите любую кнопку выше, чтобы выполнить проверку или действие на роутере.");
+        outputBox.setText("Выберите действие выше — результат появится здесь.");
         outputBox.setTextColor(UiKit.TEXT_PRIMARY);
-        outputBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        outputBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         outputBox.setTypeface(Typeface.MONOSPACE);
         outputBox.setTextIsSelectable(true);
         outputBox.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 12), UiKit.dp(this, 12), UiKit.dp(this, 12));
@@ -224,49 +251,71 @@ public class RouterDetailActivity extends Activity {
         if ("diag".equals(action) && res.has("data")) {
             JSONObject d = res.optJSONObject("data");
             if (d == null || !d.optBoolean("ok")) {
-                return "❌ Нет связи с роутером:\n" + (d != null ? d.optString("raw") : "");
+                return "❌ Роутер не отвечает по SSH:\n" + (d != null ? d.optString("raw") : "");
             }
-            StringBuilder sb = new StringBuilder("🔍 Диагностика " + routerId + "\n");
+            StringBuilder sb = new StringBuilder();
             JSONArray eps = d.optJSONArray("endpoints");
+            int okCnt = 0;
+            int total = eps == null ? 0 : eps.length();
+            StringBuilder epSb = new StringBuilder();
             if (eps != null) {
                 for (int i = 0; i < eps.length(); i++) {
                     JSONObject ep = eps.optJSONObject(i);
                     if (ep != null) {
-                        sb.append(ep.optBoolean("ok") ? "🟢 " : "🔴 ")
-                                .append(ep.optString("name")).append(": ")
-                                .append(ep.optString("result")).append("\n");
+                        boolean ok = ep.optBoolean("ok");
+                        if (ok) okCnt++;
+                        epSb.append(ok ? "🟢 " : "🔴 ")
+                                .append(ep.optString("name")).append(" — ")
+                                .append(UiKit.friendlyLatency(ep.optString("result"))).append("\n");
                     }
                 }
             }
-            sb.append("Tailnet: ").append(d.optString("TS", "нет")).append("\n");
-            sb.append("Wi-Fi deauth: ").append(d.optString("WHITS", "0"));
+            sb.append(okCnt == total ? "✅ Интернет работает отлично!\n\n" : "⚠️ Обнаружены проблемы со связью\n\n");
+            sb.append(epSb);
+            sb.append("\nTailnet: ").append(d.optString("TS", "нет"));
+            sb.append("\nWi-Fi deauth: ").append(d.optString("WHITS", "0"));
             String serr = d.optString("SERR", "").trim();
             if (!serr.isEmpty()) sb.append("\nОшибки sing-box:\n").append(serr);
-            return sb.toString();
+            return sb.toString().trim();
         }
         String raw = res.optString("output", res.optString("error", res.toString()));
-        // Strip simple HTML tags from bot formatters
         return Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().trim();
     }
 
     private void generateBindLink() {
-        outputBox.setText("⏳ Генерирую одноразовую ссылку...");
+        outputBox.setText("⏳ Создаю одноразовую ссылку...");
         exec.execute(() -> {
             try {
                 JSONObject res = api.createBindLink(routerId);
                 String url = res.optString("bind_url");
                 mainHandler.post(() -> {
-                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null && !url.isEmpty()) {
-                        cm.setPrimaryClip(ClipData.newPlainText("WrtDesk bind link", url));
-                    }
-                    outputBox.setText("🔗 Одноразовая ссылка (скопирована в буфер):\n\n" + url);
-                    Toast.makeText(this, "Ссылка скопирована!", Toast.LENGTH_SHORT).show();
+                    lastBindUrl = url;
+                    copyText("Ссылка WrtDesk", url);
+                    outputBox.setText("🔗 Одноразовая ссылка (действует 7 дней, скопирована в буфер):\n\n" + url);
+                    new AlertDialog.Builder(this)
+                            .setTitle("🔗 Ссылка готова")
+                            .setMessage("Ссылка скопирована в буфер обмена. Отправить клиенту сейчас?\n\n" + url)
+                            .setPositiveButton("📤 Поделиться", (d, w) -> {
+                                Intent share = new Intent(Intent.ACTION_SEND);
+                                share.setType("text/plain");
+                                share.putExtra(Intent.EXTRA_TEXT, "Ссылка для подключения поддержки вашего роутера:\n" + lastBindUrl);
+                                startActivity(Intent.createChooser(share, "Отправить ссылку клиенту"));
+                            })
+                            .setNegativeButton("Закрыть", null)
+                            .show();
                 });
             } catch (Exception e) {
                 mainHandler.post(() -> outputBox.setText("❌ Ошибка: " + e.getMessage()));
             }
         });
+    }
+
+    private void copyText(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null && text != null && !text.isEmpty()) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text));
+            Toast.makeText(this, "Скопировано в буфер", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void confirmReboot() {

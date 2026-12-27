@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     private EditText searchInput;
 
     private final List<JSONObject> allRouters = new ArrayList<>();
-    private String currentFilter = "all"; // all | on | off | prob
+    private String currentFilter = "all";
     private String searchQuery = "";
 
     @Override
@@ -75,31 +75,28 @@ public class MainActivity extends Activity {
         final int padBot = UiKit.dp(this, 12);
         root.setPadding(padH, padTop, padH, padBot);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int topInset = insets.getSystemWindowInsetTop();
-            int botInset = insets.getSystemWindowInsetBottom();
-            v.setPadding(padH, padTop + topInset, padH, padBot + botInset);
+            v.setPadding(padH, padTop + insets.getSystemWindowInsetTop(), padH, padBot + insets.getSystemWindowInsetBottom());
             return insets;
         });
 
-        // Top bar
+        // Header
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout titleBox = new LinearLayout(this);
         titleBox.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titleBox.setLayoutParams(tp);
+        titleBox.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
         title.setText("WrtDesk");
         title.setTextColor(UiKit.TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
         title.setTypeface(null, Typeface.BOLD);
         titleBox.addView(title);
 
         subtitleView = new TextView(this);
-        subtitleView.setText("OpenWrt Fleet Monitor");
+        subtitleView.setText("Управление парком OpenWrt");
         subtitleView.setTextColor(UiKit.TEXT_SECONDARY);
         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         titleBox.addView(subtitleView);
@@ -127,7 +124,7 @@ public class MainActivity extends Activity {
 
         root.addView(top);
 
-        // Summary metrics row
+        // Summary metrics
         summaryRow = new LinearLayout(this);
         summaryRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(
@@ -139,13 +136,13 @@ public class MainActivity extends Activity {
 
         // Search input
         searchInput = new EditText(this);
-        searchInput.setHint("Поиск роутера по имени или модели...");
+        searchInput.setHint("🔍  Поиск роутера по имени или модели...");
         searchInput.setHintTextColor(UiKit.TEXT_SECONDARY);
         searchInput.setTextColor(UiKit.TEXT_PRIMARY);
         searchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         searchInput.setSingleLine(true);
-        searchInput.setBackground(UiKit.rounded(UiKit.INPUT_BG, UiKit.CARD_BORDER, 10, this));
-        searchInput.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 9), UiKit.dp(this, 12), UiKit.dp(this, 9));
+        searchInput.setBackground(UiKit.rounded(UiKit.INPUT_BG, UiKit.CARD_BORDER, 12, this));
+        searchInput.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 10), UiKit.dp(this, 14), UiKit.dp(this, 10));
         LinearLayout.LayoutParams sip = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         sip.topMargin = UiKit.dp(this, 10);
@@ -166,7 +163,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams frp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         frp.topMargin = UiKit.dp(this, 8);
-        frp.bottomMargin = UiKit.dp(this, 8);
+        frp.bottomMargin = UiKit.dp(this, 10);
         filterRow.setLayoutParams(frp);
         root.addView(filterRow);
         renderFilters();
@@ -229,7 +226,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshFleet() {
-        subtitleView.setText("Обновляю парк...");
+        subtitleView.setText("⏳ Обновляю парк...");
         exec.execute(() -> {
             try {
                 JSONObject data = api.getFleet();
@@ -252,19 +249,76 @@ public class MainActivity extends Activity {
                                 summary.optInt("problems"),
                                 summary.optInt("owners"));
                     }
-                    String now = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
-                    subtitleView.setText(brand + " · обновлено в " + now);
+                    String now = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
+                    subtitleView.setText("🟢 " + brand + " · обновлено в " + now);
                     renderRouters();
                 });
             } catch (Exception e) {
                 mainHandler.post(() -> {
-                    subtitleView.setText("Ошибка связи: " + e.getMessage());
+                    subtitleView.setText("🔴 Нет связи с сервером");
                     if (allRouters.isEmpty()) {
-                        showEmptyMessage("Не удалось подключиться к серверу:\n" + e.getMessage() + "\n\nПроверьте Tailscale и настройки ⚙️");
+                        showOfflineCard(e.getMessage());
+                    } else {
+                        Toast.makeText(this, "Не удалось обновить: проверьте Tailscale", Toast.LENGTH_SHORT).show();
                     }
                 });
             }
         });
+    }
+
+    private void showOfflineCard(String details) {
+        listContainer.removeAllViews();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(UiKit.dp(this, 20), UiKit.dp(this, 24), UiKit.dp(this, 20), UiKit.dp(this, 24));
+        card.setBackground(UiKit.rounded(UiKit.CARD_BG, UiKit.CARD_BORDER, 16, this));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = UiKit.dp(this, 12);
+        card.setLayoutParams(lp);
+
+        TextView ico = new TextView(this);
+        ico.setText("📡");
+        ico.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
+        card.addView(ico);
+
+        TextView head = new TextView(this);
+        head.setText("Нет связи с сервером WrtDesk");
+        head.setTextColor(UiKit.TEXT_PRIMARY);
+        head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        head.setTypeface(null, Typeface.BOLD);
+        head.setPadding(0, UiKit.dp(this, 8), 0, UiKit.dp(this, 6));
+        card.addView(head);
+
+        TextView desc = new TextView(this);
+        desc.setText("Включите Tailscale на телефоне или проверьте адрес сервера в настройках.");
+        desc.setTextColor(UiKit.TEXT_SECONDARY);
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        desc.setGravity(Gravity.CENTER);
+        card.addView(desc);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        brp.topMargin = UiKit.dp(this, 16);
+        btnRow.setLayoutParams(brp);
+
+        TextView bRetry = UiKit.pillButton(this, "🔄 Повторить", Color.parseColor("#0F3D2E"), UiKit.ACCENT_GREEN);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        p1.rightMargin = UiKit.dp(this, 8);
+        bRetry.setLayoutParams(p1);
+        bRetry.setOnClickListener(v -> refreshFleet());
+        btnRow.addView(bRetry);
+
+        TextView bCfg = UiKit.pillButton(this, "⚙️ Настройки", UiKit.CHIP_BG, UiKit.TEXT_PRIMARY);
+        bCfg.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bCfg.setOnClickListener(v -> showSettingsDialog(false));
+        btnRow.addView(bCfg);
+
+        card.addView(btnRow);
+        listContainer.addView(card);
     }
 
     private void showEmptyMessage(String text) {
@@ -299,39 +353,47 @@ public class MainActivity extends Activity {
             shown++;
         }
         if (shown == 0) {
-            showEmptyMessage(allRouters.isEmpty() ? "Нет данных о роутерах" : "По фильтру ничего не найдено");
+            showEmptyMessage(allRouters.isEmpty() ? "Нет данных о роутерах" : "По вашему фильтру ничего не найдено");
         }
     }
 
     private View buildRouterCard(JSONObject r) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 12), UiKit.dp(this, 14), UiKit.dp(this, 12));
-        card.setBackground(UiKit.rounded(UiKit.CARD_BG, UiKit.CARD_BORDER, 14, this));
+        boolean online = r.optBoolean("online");
+        boolean problem = r.optBoolean("problem");
+        int stripColor = !online ? UiKit.ACCENT_RED : (problem ? UiKit.ACCENT_AMBER : UiKit.ACCENT_GREEN);
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.HORIZONTAL);
+        outer.setBackground(UiKit.rounded(UiKit.CARD_BG, UiKit.CARD_BORDER, 14, this));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = UiKit.dp(this, 8);
-        card.setLayoutParams(lp);
+        outer.setLayoutParams(lp);
 
-        boolean online = r.optBoolean("online");
-        boolean problem = r.optBoolean("problem");
+        // Status accent bar on the left
+        View strip = new View(this);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(UiKit.dp(this, 4), LinearLayout.LayoutParams.MATCH_PARENT);
+        sp.setMargins(UiKit.dp(this, 4), UiKit.dp(this, 10), 0, UiKit.dp(this, 10));
+        strip.setLayoutParams(sp);
+        strip.setBackground(UiKit.rounded(stripColor, 0, 4, this));
+        outer.addView(strip);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 12), UiKit.dp(this, 14), UiKit.dp(this, 12));
+        card.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
         String id = r.optString("id");
         String name = r.optString("name", id);
         String model = r.optString("model", "OpenWrt");
-        String release = r.optString("release", "");
         String temp = r.optString("temp", "—");
         long uptime = r.optLong("uptime", 0);
         long ageS = r.optLong("age_s", 0);
 
-        // Header line
+        // Title + Chevron
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView dot = new TextView(this);
-        dot.setText(!online ? "🔴 " : (problem ? "⚠️ " : "🟢 "));
-        dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        head.addView(dot);
 
         TextView tvName = new TextView(this);
         tvName.setText(name);
@@ -341,55 +403,55 @@ public class MainActivity extends Activity {
         tvName.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(tvName);
 
-        JSONArray owners = r.optJSONArray("owners");
-        if (owners != null && owners.length() > 0) {
-            TextView badge = new TextView(this);
-            badge.setText("👤 " + owners.length());
-            badge.setTextColor(UiKit.ACCENT_BLUE);
-            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            head.addView(badge);
-        }
+        TextView chevron = new TextView(this);
+        chevron.setText("›");
+        chevron.setTextColor(UiKit.TEXT_SECONDARY);
+        chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        head.addView(chevron);
         card.addView(head);
 
-        // Subline: model + release
+        // Subtitle
         TextView tvSub = new TextView(this);
-        tvSub.setText(id + " · " + model + (release.isEmpty() || "—".equals(release) ? "" : " (" + release + ")"));
+        tvSub.setText(model + (name.equals(id) ? "" : " · " + id));
         tvSub.setTextColor(UiKit.TEXT_SECONDARY);
         tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvSub.setPadding(0, UiKit.dp(this, 3), 0, UiKit.dp(this, 6));
+        tvSub.setPadding(0, UiKit.dp(this, 2), 0, UiKit.dp(this, 8));
         card.addView(tvSub);
 
-        // Metrics line
-        TextView tvMeta = new TextView(this);
+        // Chips row
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
         if (!online) {
-            tvMeta.setText("Оффлайн: " + UiKit.fmtAge(ageS));
-            tvMeta.setTextColor(UiKit.ACCENT_RED);
+            chips.addView(UiKit.miniChip(this, "Оффлайн " + UiKit.fmtAge(ageS), UiKit.ACCENT_RED));
         } else {
-            StringBuilder meta = new StringBuilder();
-            meta.append("⏱ ").append(UiKit.fmtUptime(uptime));
+            chips.addView(UiKit.miniChip(this, "⏱ " + UiKit.fmtUptime(uptime), UiKit.TEXT_PRIMARY));
             if (!"—".equals(temp) && !temp.isEmpty()) {
-                meta.append("  ·  🌡 ").append(temp);
+                chips.addView(UiKit.miniChip(this, "🌡 " + temp, UiKit.TEXT_PRIMARY));
             }
             JSONObject health = r.optJSONObject("health");
             if (health != null && health.has("overlay_pct")) {
-                meta.append("  ·  💾 ").append(health.optInt("overlay_pct")).append("%");
+                int ov = health.optInt("overlay_pct");
+                chips.addView(UiKit.miniChip(this, "💾 " + ov + "%", ov >= 80 ? UiKit.ACCENT_AMBER : UiKit.TEXT_PRIMARY));
             }
             JSONObject podkop = r.optJSONObject("podkop");
             if (podkop != null && podkop.has("singbox_up")) {
-                meta.append("  ·  Podkop: ").append(podkop.optBoolean("singbox_up") ? "✅" : "❌");
+                boolean up = podkop.optBoolean("singbox_up");
+                chips.addView(UiKit.miniChip(this, up ? "Podkop ✓" : "Podkop ✕", up ? UiKit.ACCENT_GREEN : UiKit.ACCENT_RED));
             }
-            tvMeta.setText(meta.toString());
-            tvMeta.setTextColor(UiKit.TEXT_PRIMARY);
         }
-        tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        card.addView(tvMeta);
+        JSONArray owners = r.optJSONArray("owners");
+        if (owners != null && owners.length() > 0) {
+            chips.addView(UiKit.miniChip(this, "👤 " + owners.length(), UiKit.ACCENT_BLUE));
+        }
+        card.addView(chips);
+        outer.addView(card);
 
-        card.setOnClickListener(v -> {
+        outer.setOnClickListener(v -> {
             Intent intent = new Intent(this, RouterDetailActivity.class);
             intent.putExtra("router_json", r.toString());
             startActivity(intent);
         });
-        return card;
+        return outer;
     }
 
     private void showAuditDialog() {
@@ -418,7 +480,7 @@ public class MainActivity extends Activity {
                         .setPositiveButton("Закрыть", null)
                         .show());
             } catch (Exception e) {
-                mainHandler.post(() -> Toast.makeText(this, "Ошибка: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                mainHandler.post(() -> Toast.makeText(this, "Нет связи с сервером", Toast.LENGTH_SHORT).show());
             }
         });
     }
@@ -428,14 +490,25 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(UiKit.dp(this, 20), UiKit.dp(this, 12), UiKit.dp(this, 20), UiKit.dp(this, 8));
 
+        TextView l1 = new TextView(this);
+        l1.setText("Адрес сервера WrtDesk");
+        l1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        box.addView(l1);
+
         EditText etUrl = new EditText(this);
         etUrl.setHint("http://100.64.0.30:21090");
         etUrl.setText(api.getServerUrl().isEmpty() ? "http://100.64.0.30:21090" : api.getServerUrl());
         etUrl.setSingleLine(true);
         box.addView(etUrl);
 
+        TextView l2 = new TextView(this);
+        l2.setText("Секретный токен (WRTDESK_INTEGRATION_TOKEN)");
+        l2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        l2.setPadding(0, UiKit.dp(this, 10), 0, 0);
+        box.addView(l2);
+
         EditText etTok = new EditText(this);
-        etTok.setHint("WRTDESK_INTEGRATION_TOKEN");
+        etTok.setHint("Вставьте токен");
         etTok.setText(api.getApiToken());
         etTok.setSingleLine(true);
         etTok.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
