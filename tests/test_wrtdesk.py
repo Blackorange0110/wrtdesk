@@ -7,19 +7,18 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from tests.mock_panels import start_mock_stand
 from wrtdesk.bot import WrtDeskBot
 from wrtdesk.config import AppConfig, DEFAULT_MESSAGES, parse_tz
-from wrtdesk.license import verify_license
+from wrtdesk.inventory import RouterRecord
 from wrtdesk.storage import Storage, hash_token
 
 
 class FakeTelegram:
-    def __init__(self, bot_id: int = 8954804954, username: str = "owrt_support_test_bot"):
+    def __init__(self, bot_id: int = 8954804954, username: str = "wrtdesk_test_bot"):
         self.bot_id = bot_id
         self.bot_username = username
         self.sent: list[dict[str, Any]] = []
@@ -51,10 +50,37 @@ class FakeTelegram:
         return self._next_tid
 
 
+class _MiniSubHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt: str, *args: Any) -> None:
+        return
+
+    def do_HEAD(self) -> None:
+        if self.path == "/sub/head-blocked":
+            self.send_response(405)
+            self.end_headers()
+            return
+        exp = int(time.time()) + 86400 * 5
+        self.send_response(200)
+        self.send_header("Subscription-Userinfo", f"upload=100; download=200; total=10000; expire={exp}")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        if self.path == "/health":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+            return
+        exp = int(time.time()) + 86400 * 7
+        self.send_response(200)
+        self.send_header("Subscription-Userinfo", f"upload=10; download=20; total=0; expire={exp}")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+
 class WrtDeskTestSuite(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.srv = start_mock_stand("127.0.0.1", 0)
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), _MiniSubHandler)
         cls.port = cls.srv.server_address[1]
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
@@ -65,19 +91,10 @@ class WrtDeskTestSuite(unittest.TestCase):
         cls.srv.shutdown()
         cls.srv.server_close()
 
-    def test_oss_edition_zero_caps(self) -> None:
-        st = verify_license("")
-        self.assertTrue(st.valid)
-        self.assertEqual(st.tier, "oss")
-        self.assertTrue(st.has_feature("agent"))
-        self.assertTrue(st.has_feature("integration_api"))
-        self.assertTrue(st.has_feature("broadcast"))
-
     def test_storage_bind_token_hashed_and_single_use(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             st = Storage(Path(td) / "bot.db")
             st.create_bind_token("secret_tok_123", "rb03-pilot")
-            # Raw token must NOT exist in DB
             con = sqlite3.connect(str(Path(td) / "bot.db"))
             try:
                 row = con.execute("SELECT token_hash FROM bind_tokens").fetchone()
@@ -91,7 +108,32 @@ class WrtDeskTestSuite(unittest.TestCase):
             status2, _ = st.consume_bind_token("secret_tok_123", ttl_sec=86400)
             self.assertEqual(status2, "used")
 
-    def test_end_to_end_agent_yaml_and_all_sub_providers(self) -> None:
+    def test_mesh_satellite_without_podkop_not_problem(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            cfg = AppConfig(
+                raw={
+                    "brand": {"name": "WrtDesk"},
+                    "modules": {"routing_podkop": True},
+                    "telegram": {"admin_ids": [777]},
+                    "inventory": {"mode": "agent"},
+                },
+                env={"BOT_TOKEN": "fake"},
+                messages=dict(DEFAULT_MESSAGES),
+                data_dir=tdir / "data",
+                config_path=tdir / "config.yaml",
+                tz=parse_tz("UTC+3"),
+            )
+            bot = WrtDeskBot(cfg, tg_client=FakeTelegram())
+            mesh_sat = RouterRecord(id="feelgood-2-mesh-2", name="feelgood-2-mesh-2", source="agent", online=True, podkop={"singbox_up": False})
+            normal_down = RouterRecord(id="cudy-tr3000", name="cudy-tr3000", source="agent", online=True, podkop={"singbox_up": False})
+            mesh_off = RouterRecord(id="feelgood-2-mesh-2", name="feelgood-2-mesh-2", source="agent", online=False, podkop={"singbox_up": False})
+
+            self.assertFalse(bot._is_problem_router(mesh_sat))
+            self.assertTrue(bot._is_problem_router(normal_down))
+            self.assertTrue(bot._is_problem_router(mesh_off))
+
+    def test_end_to_end_agent_yaml_and_http_header_subs(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
             routers_yaml = tdir / "routers.yaml"
@@ -122,17 +164,10 @@ routers:
                     "subscriptions": {
                         "default_provider": "http_header",
                         "http_header": {"enabled": True, "url_template": f"{self.base_url}/sub/{{sub_ref}}"},
-                        "panel_3xui": {"enabled": True, "base_url": self.base_url, "api_variant": "v3"},
-                        "remnawave": {"enabled": True, "base_url": self.base_url},
                     },
                     "servers": [{"label": "MockNode", "url": f"{self.base_url}/health"}],
                 },
-                env={
-                    "BOT_TOKEN": "fake",
-                    "PANEL_3XUI_USERNAME": "admin",
-                    "PANEL_3XUI_PASSWORD": "secret",
-                    "REMNAWAVE_API_TOKEN": "test-remna-token",
-                },
+                env={"BOT_TOKEN": "fake"},
                 messages=dict(DEFAULT_MESSAGES),
                 data_dir=tdir / "data",
                 config_path=tdir / "config.yaml",
@@ -143,7 +178,6 @@ routers:
             bot = WrtDeskBot(cfg, tg_client=tg)
             bot.init_identity()
 
-            # Register two routers via native Agent storage (online + offline)
             bot.storage.upsert_managed_router(
                 "rb03-pilot",
                 name="RB03 Pilot",
@@ -156,7 +190,6 @@ routers:
                 status_json=json.dumps({"podkop": {"singbox_up": True}}),
             )
             bot.storage.upsert_managed_router("cudy-tr3000", name="Cudy TR3000", ssh_host="127.0.0.1", ssh_port=19102)
-            # Mark cudy-tr3000 as offline for 30 min
             con = sqlite3.connect(str(cfg.db_path))
             try:
                 con.execute("UPDATE managed_routers SET last_seen=? WHERE router_id='cudy-tr3000'", (int(time.time()) - 1800,))
@@ -164,13 +197,11 @@ routers:
             finally:
                 con.close()
 
-            # 1. Composite inventory sees agent + yaml
             routers = bot.inventory.list_routers()
             self.assertIn("rb03-pilot", routers)
             self.assertIn("cudy-tr3000", routers)
             self.assertIn("yaml-office-1", routers)
 
-            # 2. Subscriptions: http_header (HEAD + GET Range fallback), 3x-ui (email + subId), Remnawave
             s_head = bot.subs.fetch("demo1", provider="http_header", client_name="Demo")
             self.assertTrue(s_head.ok)
             self.assertGreater(s_head.expire_ts, 0)
@@ -179,27 +210,15 @@ routers:
             self.assertTrue(s_get_fb.ok)
             self.assertEqual(s_get_fb.total_bytes, 0)
 
-            s_3xui = bot.subs.fetch("alice@example.com", provider="3xui")
-            self.assertTrue(s_3xui.ok)
-            self.assertEqual(s_3xui.client_name, "alice@example.com")
-
-            s_3xui_sub = bot.subs.fetch("subId:sub123", provider="3xui")
-            self.assertTrue(s_3xui_sub.ok)
-
-            s_rw = bot.subs.fetch("ivan_rw", provider="remnawave")
-            self.assertTrue(s_rw.ok)
-            self.assertEqual(s_rw.last_sub_request, "sing-box/1.11")
-
-            # 3. Admin /bind -> Client /start bind_... -> Admin /setsub -> /expiring -> /broadcast
             bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777, "username": "adm"}, "text": "/bind rb03-pilot"})
             bind_msg = tg.sent[-1]["text"]
-            self.assertIn("https://t.me/owrt_support_test_bot?start=bind_", bind_msg)
+            self.assertIn("https://t.me/wrtdesk_test_bot?start=bind_", bind_msg)
             tok = bind_msg.split("start=bind_")[1].split("<")[0]
 
             bot.handle_message({"chat": {"id": 5001, "type": "private"}, "from": {"id": 5001, "username": "client1"}, "text": f"/start bind_{tok}"})
             self.assertEqual(bot.storage.get_user_routers(5001), ["rb03-pilot"])
 
-            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/setsub rb03-pilot 3xui alice@example.com Алиса"})
+            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/setsub rb03-pilot http_header demo1 Алиса"})
             rep = bot.check_expiring_subs(notify_clients=False)
             self.assertIn("rb03-pilot", rep)
             self.assertIn("Алиса", rep)
@@ -209,12 +228,10 @@ routers:
             bot.handle_callback({"id": "cb2", "from": {"id": 777}, "message": {"chat": {"id": 777}}, "data": cb_send})
             self.assertTrue(any(m["chat_id"] == 5001 and "Плановые работы" in m["text"] for m in tg.sent))
 
-            # Monitor offline alert for cudy-tr3000 (offline 30 min)
             bot.monitor_once()
             self.assertTrue(any(m["chat_id"] == -100999 and "cudy-tr3000" in m["text"] and "оффлайн" in m["text"] for m in tg.sent))
 
     def test_integration_api_webhooks_and_billing_module_toggle(self) -> None:
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from wrtdesk.http_client import HttpClient
         from wrtdesk.integrations.api import sign_webhook_payload
 
@@ -269,11 +286,9 @@ routers:
                 bot = WrtDeskBot(cfg, tg_client=tg)
                 bot.init_identity()
 
-                # 1. Billing hidden when modules.billing: false
                 kb_texts = [b["text"] for row in bot.user_menu_kb("rb03-pilot")["inline_keyboard"] for b in row]
                 self.assertFalse(any("подписк" in t.lower() for t in kb_texts))
 
-                # 2. Start Integration API and test shop-bot flow
                 assert bot.integration_api is not None
                 _, api_port = bot.integration_api.start()
                 try:
@@ -281,7 +296,6 @@ routers:
                     hdrs = {"Authorization": "Bearer shop-secret-tok"}
                     api_base = f"http://127.0.0.1:{api_port}"
 
-                    # 0. Native WrtDesk Agent heartbeat (zero OWRT Hub dependency)
                     r_hb = hc.request(
                         "POST",
                         f"{api_base}/api/agent/heartbeat",
@@ -302,26 +316,21 @@ routers:
                     self.assertEqual(r_hb.status, 200)
                     self.assertIn("native-cudy", bot.inventory.list_routers())
 
-                    # Unauthorized rejected
                     r_unauth = hc.request("GET", f"{api_base}/api/v1/routers/rb03-pilot/status")
                     self.assertEqual(r_unauth.status, 401)
 
-                    # Router status for shop bot cabinet
                     r_st = hc.request("GET", f"{api_base}/api/v1/routers/native-cudy/status", headers=hdrs)
                     self.assertEqual(r_st.status, 200)
                     self.assertTrue(r_st.json()["router"]["online"])
 
-                    # Generate bind link
                     r_bl = hc.request("POST", f"{api_base}/api/v1/bind-link", headers=hdrs, json_body={"router_id": "native-cudy"})
                     self.assertEqual(r_bl.status, 200)
                     self.assertIn("start=bind_", r_bl.json()["bind_url"])
 
-                    # Direct owner bind + outbound HMAC webhook
                     r_ob = hc.request("POST", f"{api_base}/api/v1/owners/bind", headers=hdrs, json_body={"router_id": "native-cudy", "telegram_id": 9001, "username": "shop_buyer"})
                     self.assertEqual(r_ob.status, 200)
                     self.assertEqual(bot.storage.get_user_routers(9001), ["native-cudy"])
 
-                    # Push external subscription & notify
                     r_sync = hc.request(
                         "POST",
                         f"{api_base}/api/v1/subscriptions/sync",
@@ -335,7 +344,6 @@ routers:
                     self.assertEqual(r_not.status, 200)
                     self.assertEqual(r_not.json()["sent"], 1)
 
-                    # Wait briefly for async outbound webhook and verify exact HMAC-SHA256 match
                     for _ in range(20):
                         if received_hooks:
                             break

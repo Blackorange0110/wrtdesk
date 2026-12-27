@@ -1,4 +1,4 @@
-# Конфигурация WrtDesk (без секретов — токены и пароли хранятся в .env)
+# Конфигурация WrtDesk (без секретов — токены хранятся в .env)
 brand:
   name: "WrtDesk"
   support_handle: "@your_support"
@@ -6,16 +6,16 @@ brand:
 
 # Модули: ядро управления роутерами отделено от подписок и маршрутизации
 modules:
-  wifi_split5g: true       # Базовая функция OpenWrt (разделение 2.4/5 GHz)
-  dns_repair: true         # Базовая функция OpenWrt (перезапуск dnsmasq)
+  wifi_split5g: true       # Разделение Wi-Fi 2.4 / 5 GHz (только админ)
+  dns_repair: true         # Перезапуск dnsmasq
   routing_podkop: false    # Подключаемый модуль Podkop / sing-box
-  routing_tailscale: false # Подключаемый модуль tailscale0
   billing: false           # Подключаемый модуль подписок (кнопки, /expiring, /setsub)
-  integration_api: false   # REST API (/api/v1/*) + HMAC-вебхуки для продажных ботов / CRM
+  integration_api: false   # REST API (/api/v1/*) + HMAC-вебхуки для Android / продажных ботов
 
 integration:
   bind_host: "127.0.0.1"
-  bind_port: 18090
+  bind_port: 21090
+  allowed_cidrs: ["127.0.0.1/8", "::1/128"]
   outbound_webhook_url: "" # URL вашего продажного бота / n8n для событий WrtDesk
 
 telegram:
@@ -35,12 +35,12 @@ scheduler:
   expiry_notify_days: [3, 1]
 
 inventory:
-  mode: "composite"        # agent | yaml | composite
+  mode: "agent"            # agent | yaml | composite
   agent:
     enabled: true
     online_ttl_sec: 300
   yaml:
-    enabled: true
+    enabled: false
     path: "/app/config/routers.yaml"
 
 ssh:
@@ -62,24 +62,12 @@ diagnostics:
       url: "https://chatgpt.com/cdn-cgi/trace"
 
 subscriptions:
-  default_provider: "http_header"   # http_header | 3xui | remnawave
+  default_provider: "http_header"
   http_header:
     enabled: true
     url_template: ""                # Например: https://sub.example.com/u/{sub_ref}
     user_agent: "v2rayN/7.0"
     timeout_sec: 6
-  panel_3xui:
-    enabled: false
-    base_url: ""
-    web_base_path: ""
-    api_variant: "v3"               # v3 | legacy_inbounds
-    timeout_sec: 8
-    verify_tls: true
-  remnawave:
-    enabled: false
-    base_url: ""
-    timeout_sec: 8
-    verify_tls: true
 
 # Опциональный список узлов для команды /servers (если пуст — кнопка скрыта)
 servers: []

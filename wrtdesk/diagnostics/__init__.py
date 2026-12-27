@@ -27,11 +27,9 @@ class DiagnosticEngine:
                 enabled.add("dns")
             if mods.get("routing_podkop", False):
                 enabled.add("podkop")
-            if mods.get("routing_tailscale", False):
-                enabled.add("tailscale")
             self.enabled_actions = enabled
         else:
-            self.enabled_actions = {str(a).lower() for a in (self.diag_cfg.get("enabled_actions") or ["podkop", "split5g", "tailscale", "dns"])}
+            self.enabled_actions = {str(a).lower() for a in (self.diag_cfg.get("enabled_actions") or ["podkop", "split5g", "dns"])}
 
     def _ssh_exec(self, router: RouterRecord, script: str, timeout: int = 20) -> tuple[bool, str]:
         if not router.host or not router.port:
@@ -167,18 +165,6 @@ class DiagnosticEngine:
             'wifi reload radio1 && sleep 3 && echo "DONE:${s1}_5G"'
         )
         return self._run_remote(router_id, "split5g", script, timeout=25)
-
-    def repair_tailscale(self, router_id: str) -> tuple[bool, str]:
-        if "tailscale" not in self.enabled_actions:
-            return False, "Модуль tailscale отключён в конфигурации."
-        script = (
-            "cp /etc/init.d/tailscale /etc/init.d/tailscale.bak-wrtdesk-$(date +%Y%m%d%H%M) && "
-            "sed -i '/--tun=userspace-networking/d; /--socks5-server=127.0.0.1:1055/d' /etc/init.d/tailscale && "
-            "/etc/init.d/tailscale restart </dev/null >/dev/null 2>&1 && sleep 5 && "
-            "tailscale set --accept-dns=false --accept-routes=false || true; "
-            "ip -4 addr show tailscale0 2>/dev/null | awk '/inet/{print $2}'"
-        )
-        return self._run_remote(router_id, "tailscale_fix", script, timeout=40)
 
     def repair_dns(self, router_id: str) -> tuple[bool, str]:
         if "dns" not in self.enabled_actions:

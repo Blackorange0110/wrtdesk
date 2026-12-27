@@ -412,11 +412,6 @@ class IntegrationApiServer:
                         bot.storage.log_audit(0, rid, "api:split5g", ok, out[:200])
                         self._send(200, {"ok": ok, "action": action, "output": out})
                         return
-                    if action == "tailscale_fix":
-                        ok, out = bot.diag.repair_tailscale(rid)
-                        bot.storage.log_audit(0, rid, "api:tailscale_fix", ok, out[:200])
-                        self._send(200, {"ok": ok, "action": action, "output": out})
-                        return
                     if action == "reboot":
                         ok, out = bot.diag.reboot_router(rid)
                         bot.storage.log_audit(0, rid, "api:reboot", ok, out[:200])

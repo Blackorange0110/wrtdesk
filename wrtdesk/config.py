@@ -86,10 +86,6 @@ class AppConfig:
         return self.env.get("BOT_TOKEN", "")
 
     @property
-    def license_key(self) -> str:
-        return self.env.get("LICENSE_KEY", "")
-
-    @property
     def agent_token(self) -> str:
         return self.env.get("WRTDESK_AGENT_TOKEN", "")
 

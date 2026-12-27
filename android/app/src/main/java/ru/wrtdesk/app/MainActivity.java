@@ -436,7 +436,12 @@ public class MainActivity extends Activity {
             JSONObject podkop = r.optJSONObject("podkop");
             if (podkop != null && podkop.has("singbox_up")) {
                 boolean up = podkop.optBoolean("singbox_up");
-                chips.addView(UiKit.miniChip(this, up ? "Podkop ✓" : "Podkop ✕", up ? UiKit.ACCENT_GREEN : UiKit.ACCENT_RED));
+                boolean isMeshSat = id.toLowerCase(Locale.US).contains("mesh") && !up;
+                if (isMeshSat) {
+                    chips.addView(UiKit.miniChip(this, "Mesh", UiKit.TEXT_SECONDARY));
+                } else {
+                    chips.addView(UiKit.miniChip(this, up ? "Podkop ✓" : "Podkop ✕", up ? UiKit.ACCENT_GREEN : UiKit.ACCENT_RED));
+                }
             }
         }
         JSONArray owners = r.optJSONArray("owners");

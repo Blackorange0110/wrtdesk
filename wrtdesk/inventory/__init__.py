@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..config import AppConfig
-from ..license import LicenseStatus
 
 
 @dataclass
@@ -46,12 +45,10 @@ class BaseInventoryProvider:
 class CompositeInventory:
     """Combines enabled inventory providers (agent + yaml)."""
 
-    def __init__(self, providers: list[BaseInventoryProvider], license_status: LicenseStatus):
+    def __init__(self, providers: list[BaseInventoryProvider]):
         self.providers = providers
-        self.license_status = license_status
-        self.last_truncated: int = 0
 
-    def list_routers(self, *, enforce_limit: bool = True) -> dict[str, RouterRecord]:
+    def list_routers(self) -> dict[str, RouterRecord]:
         merged: dict[str, RouterRecord] = {}
         for p in self.providers:
             try:
@@ -61,18 +58,13 @@ class CompositeInventory:
             for rid, rec in items.items():
                 if rid not in merged:
                     merged[rid] = rec
-        if enforce_limit and len(merged) > self.license_status.max_routers:
-            ordered = sorted(merged.keys())
-            self.last_truncated = len(ordered) - self.license_status.max_routers
-            return {k: merged[k] for k in ordered[: self.license_status.max_routers]}
-        self.last_truncated = 0
         return merged
 
     def get_router(self, router_id: str) -> RouterRecord | None:
         return self.list_routers().get(router_id)
 
 
-def build_inventory(cfg: AppConfig, lic: LicenseStatus, *, storage: Any = None) -> CompositeInventory:
+def build_inventory(cfg: AppConfig, *, storage: Any = None) -> CompositeInventory:
     from .agent_inv import AgentInventory
     from .yaml_inv import YamlInventory
 
@@ -84,7 +76,7 @@ def build_inventory(cfg: AppConfig, lic: LicenseStatus, *, storage: Any = None) 
 
     providers: list[BaseInventoryProvider] = []
 
-    if mode in ("agent", "composite") and storage is not None and lic.has_feature("agent"):
+    if mode in ("agent", "composite") and storage is not None:
         ag = inv_cfg.get("agent", {})
         if mode == "agent" or ag.get("enabled", True):
             providers.append(
@@ -95,7 +87,7 @@ def build_inventory(cfg: AppConfig, lic: LicenseStatus, *, storage: Any = None) 
                 )
             )
 
-    if mode in ("yaml", "composite") and lic.has_feature("yaml"):
+    if mode in ("yaml", "composite"):
         yc = inv_cfg.get("yaml", {})
         if mode == "yaml" or yc.get("enabled", False):
             providers.append(
@@ -106,4 +98,4 @@ def build_inventory(cfg: AppConfig, lic: LicenseStatus, *, storage: Any = None) 
                 )
             )
 
-    return CompositeInventory(providers, lic)
+    return CompositeInventory(providers)

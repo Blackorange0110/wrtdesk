@@ -13,7 +13,6 @@ from . import __version__
 from .bot import WrtDeskBot
 from .config import load_config
 from .inventory import build_inventory
-from .license import verify_license
 from .subscriptions import build_subscriptions
 from .telegram_api import TelegramClient
 
@@ -43,17 +42,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             report(False, "Telegram getMe", str(me.get("description")))
 
     from .storage import Storage
-    lic = verify_license(cfg.license_key, expected_bot_id=bot_id)
-    report(True, "Edition", f"tier={lic.tier}, status={lic.reason}")
-
-    inv = build_inventory(cfg, lic, storage=Storage(cfg.db_path))
+    inv = build_inventory(cfg, storage=Storage(cfg.db_path))
     if not inv.providers:
         report(False, "Inventory", "не включён ни один провайдер (agent / yaml)")
     for p in inv.providers:
         p_ok, p_msg = p.healthcheck()
         report(p_ok, f"Inventory:{p.name}", p_msg)
 
-    subs = build_subscriptions(cfg, lic)
+    subs = build_subscriptions(cfg)
     for name, sp in subs.providers.items():
         s_ok, s_msg = sp.healthcheck()
         report(s_ok, f"Subscriptions:{name}", s_msg)

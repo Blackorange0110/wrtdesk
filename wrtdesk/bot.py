@@ -16,7 +16,6 @@ from .diagnostics import DiagnosticEngine, format_diag_report
 from .http_client import HttpClient
 from .integrations.api import IntegrationApiServer, WebhookDispatcher
 from .inventory import CompositeInventory, RouterRecord, build_inventory
-from .license import LicenseStatus, verify_license
 from .storage import Storage
 from .subscriptions import SubInfo, SubscriptionManager, build_subscriptions
 from .telegram_api import TelegramClient
@@ -76,9 +75,8 @@ class WrtDeskBot:
         if cfg.config_admin_group_id and not self.storage.get_setting("admin_group_id"):
             self.storage.set_setting("admin_group_id", str(cfg.config_admin_group_id))
         self.tg = tg_client or TelegramClient(cfg.bot_token)
-        self.lic: LicenseStatus = verify_license(cfg.license_key)
-        self.inventory: CompositeInventory = build_inventory(cfg, self.lic, storage=self.storage)
-        self.subs: SubscriptionManager = build_subscriptions(cfg, self.lic)
+        self.inventory: CompositeInventory = build_inventory(cfg, storage=self.storage)
+        self.subs: SubscriptionManager = build_subscriptions(cfg)
         self.diag = DiagnosticEngine(cfg, self.inventory)
         int_cfg = cfg.raw.get("integration", {})
         self.webhooks = WebhookDispatcher(
@@ -104,9 +102,8 @@ class WrtDeskBot:
     def init_identity(self) -> None:
         me = self.tg.get_me()
         if me.get("ok"):
-            self.lic = verify_license(self.cfg.license_key, expected_bot_id=self.tg.bot_id)
-            self.inventory = build_inventory(self.cfg, self.lic, storage=self.storage)
-            self.subs = build_subscriptions(self.cfg, self.lic)
+            self.inventory = build_inventory(self.cfg, storage=self.storage)
+            self.subs = build_subscriptions(self.cfg)
             self.diag = DiagnosticEngine(self.cfg, self.inventory)
 
     @property
@@ -287,7 +284,8 @@ class WrtDeskBot:
     def _is_problem_router(self, r: RouterRecord) -> bool:
         if not r.online:
             return True
-        if "podkop" in self.diag.enabled_actions and r.podkop and not r.podkop.get("singbox_up"):
+        is_mesh_sat = "mesh" in r.id.lower()
+        if "podkop" in self.diag.enabled_actions and r.podkop and not r.podkop.get("singbox_up") and not is_mesh_sat:
             return True
         ov = r.health.get("overlay_pct") if r.health else None
         if isinstance(ov, (int, float)) and ov >= 80:
@@ -536,7 +534,6 @@ class WrtDeskBot:
             ("Wi-Fi 5G Split", "split5g" in self.diag.enabled_actions),
             ("DNS Repair", "dns" in self.diag.enabled_actions),
             ("Podkop", "podkop" in self.diag.enabled_actions),
-            ("Tailscale", "tailscale" in self.diag.enabled_actions),
             ("Подписки (billing)", self.billing_enabled),
             ("Integration REST API", self.integration_api_enabled),
             ("Outbound Webhooks", self.webhooks.enabled),
@@ -858,9 +855,6 @@ class WrtDeskBot:
             return True
 
         if cmd_text.startswith("/broadcast"):
-            if not self.lic.has_feature("broadcast"):
-                self.tg.send_msg(chat_id, "🔒 Рассылка <code>/broadcast</code> доступна начиная с тарифа <b>Pro</b>.", thread_id=thread_id)
-                return True
             parts = cmd_text.split(None, 1)
             if len(parts) < 2 or not parts[1].strip():
                 self.tg.send_msg(chat_id, "Использование: <code>/broadcast Текст сообщения</code>", thread_id=thread_id)
@@ -1136,11 +1130,6 @@ class WrtDeskBot:
             ok, out = self.diag.repair_split5g(rid)
             self.storage.log_audit(uid, rid, "split5g", ok, out)
             self.tg.edit_msg(chat_id, msg_id, f"{'✅' if ok else '❌'} <b>Split 5G ({html.escape(rid)}):</b> <code>{html.escape(out)}</code>", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
-        elif action == "ts":
-            self.tg.answer_cb(cb_id, "Чиню tailscale0...")
-            ok, out = self.diag.repair_tailscale(rid)
-            self.storage.log_audit(uid, rid, "tailscale_fix", ok, out)
-            self.tg.edit_msg(chat_id, msg_id, f"{'✅' if ok else '❌'} <b>Tailscale0 ({html.escape(rid)}):</b> <code>{html.escape(out or 'ok')}</code>", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
         elif action == "dns":
             self.tg.answer_cb(cb_id, "Перезапускаю dnsmasq...")
             ok, out = self.diag.repair_dns(rid)
@@ -1263,11 +1252,10 @@ class WrtDeskBot:
             self.integration_api.start()
         threading.Thread(target=self._monitor_loop, daemon=True).start()
         log.info(
-            "WrtDesk started: @%s (id=%s) | tier=%s (max_routers=%d) | admins=%s",
+            "WrtDesk started: @%s (id=%s) | v%s (MIT) | admins=%s",
             self.tg.bot_username,
             self.tg.bot_id,
-            self.lic.tier,
-            self.lic.max_routers,
+            __version__,
             sorted(self.cfg.admin_ids),
         )
         offset = 0
