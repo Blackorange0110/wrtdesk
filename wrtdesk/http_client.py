@@ -55,6 +55,7 @@ class HttpClient:
         *,
         headers: dict[str, str] | None = None,
         json_body: Any = None,
+        raw_body: bytes | None = None,
         form_body: dict[str, str] | None = None,
         params: dict[str, Any] | None = None,
         timeout: float = 10.0,
@@ -64,7 +65,9 @@ class HttpClient:
             url = f"{url}{sep}{urllib.parse.urlencode(params)}"
         hdrs = dict(headers or {})
         data: bytes | None = None
-        if json_body is not None:
+        if raw_body is not None:
+            data = raw_body
+        elif json_body is not None:
             data = json.dumps(json_body).encode("utf-8")
             hdrs.setdefault("Content-Type", "application/json")
         elif form_body is not None:

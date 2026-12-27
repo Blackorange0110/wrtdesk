@@ -26,7 +26,7 @@ def _load_structured(path: Path) -> Any:
     except Exception as e:
         raise RuntimeError(f"Для чтения {path.name} установите PyYAML или используйте формат .json") from e
 
-ROUTER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+ROUTER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,43}$")
 
 DEFAULT_MESSAGES: dict[str, str] = {
     "welcome_unbound": "👋 Здравствуйте! Чтобы привязать ваш роутер {brand}, перейдите по персональной ссылке от мастера.",

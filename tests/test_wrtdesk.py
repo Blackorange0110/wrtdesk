@@ -218,7 +218,7 @@ routers:
         from wrtdesk.http_client import HttpClient
         from wrtdesk.integrations.api import sign_webhook_payload
 
-        received_hooks: list[tuple[str, str, bytes]] = []
+        received_hooks: list[tuple[str, str, str, bytes]] = []
 
         class HookReceiver(BaseHTTPRequestHandler):
             def log_message(self, fmt: str, *args: Any) -> None:
@@ -227,7 +227,14 @@ routers:
             def do_POST(self) -> None:
                 n = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(n)
-                received_hooks.append((self.headers.get("X-WrtDesk-Event", ""), self.headers.get("X-WrtDesk-Signature", ""), body))
+                received_hooks.append(
+                    (
+                        self.headers.get("X-WrtDesk-Event", ""),
+                        self.headers.get("X-WrtDesk-Signature", ""),
+                        self.headers.get("X-WrtDesk-Timestamp", ""),
+                        body,
+                    )
+                )
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(b"ok")
@@ -328,15 +335,15 @@ routers:
                     self.assertEqual(r_not.status, 200)
                     self.assertEqual(r_not.json()["sent"], 1)
 
-                    # Wait briefly for async outbound webhook
+                    # Wait briefly for async outbound webhook and verify exact HMAC-SHA256 match
                     for _ in range(20):
                         if received_hooks:
                             break
                         time.sleep(0.05)
                     self.assertTrue(received_hooks)
-                    ev, sig, raw_body = received_hooks[0]
+                    ev, sig, ts_hdr, raw_body = received_hooks[0]
                     self.assertEqual(ev, "owner.bound")
-                    self.assertTrue(sig.startswith("sha256="))
+                    self.assertEqual(sig, sign_webhook_payload("wh-secret-key", ts_hdr, raw_body))
                 finally:
                     bot.integration_api.stop()
         finally:

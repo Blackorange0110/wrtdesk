@@ -82,7 +82,7 @@ class WrtDeskBot:
             )
 
         self._cooldowns: dict[tuple[str, str], float] = {}
-        self._pending_broadcast: dict[str, str] = {}
+        self._pending_broadcast: dict[str, tuple[str, float]] = {}
         self._user_active_router: dict[int, str] = {}
         self._awaiting_support: set[int] = set()
         self._stop_event = threading.Event()
@@ -437,7 +437,8 @@ class WrtDeskBot:
             return f"❌ Роутер <code>{html.escape(router_id)}</code> не найден в системе."
         title = r.name if r.name and r.name != r.id else r.id
         if r.online:
-            pdk_ok = bool((r.podkop or {}).get("singbox_up"))
+            check_pdk = ("podkop" in self.diag.enabled_actions) and bool(r.podkop)
+            pdk_ok = bool(r.podkop.get("singbox_up")) if check_pdk else True
             headline = "🟢 <b>Всё работает отлично</b>" if pdk_ok else "🟡 <b>Роутер в сети, проверьте соединение</b>"
         else:
             headline = f"🔴 <b>Роутер не в сети</b> (был {r.age_s // 60} мин назад)"
@@ -793,6 +794,7 @@ class WrtDeskBot:
                 f"{format_diag_report(rid, d)}"
             )
             self.tg.send_msg(grp, admin_txt, reply_markup=self.admin_router_kb(rid), thread_id=tid)
+            self.webhooks.emit("support.ticket_created", {"router_id": rid, "telegram_id": uid, "username": uname, "text": text[:300]})
 
     def _handle_admin_command(self, chat_id: int, chat_type: str, uid: int, cmd_text: str, thread_id: int | None) -> bool:
         if cmd_text.startswith("/init"):
@@ -859,8 +861,10 @@ class WrtDeskBot:
                 return True
             btext = parts[1].strip()
             uids = self.storage.list_distinct_owner_ids(self.cfg.admin_ids)
+            now_ts = time.time()
+            self._pending_broadcast = {k: v for k, v in self._pending_broadcast.items() if now_ts - v[1] < 900}
             btok = secrets.token_hex(4)
-            self._pending_broadcast[btok] = btext
+            self._pending_broadcast[btok] = (btext, now_ts)
             kb = {"inline_keyboard": [[
                 {"text": f"✅ Отправить ({len(uids)} чел.)", "callback_data": f"bc:send:{btok}"},
                 {"text": "❌ Отмена", "callback_data": f"bc:cancel:{btok}"},
@@ -977,7 +981,10 @@ class WrtDeskBot:
                 self._cooldowns[(rid, "repair")] = now
                 self.tg.answer_cb(cb_id, "Перезапускаю службу (15–20 сек)...")
                 self.tg.edit_msg(chat_id, msg_id, "🔧 <b>Перезапускаю службу на роутере...</b>\n\nWi-Fi не отключится. Подождите 15–20 секунд.")
-                ok_p, out_p = self.diag.repair_podkop(rid)
+                if "podkop" in self.diag.enabled_actions:
+                    ok_p, out_p = self.diag.repair_podkop(rid)
+                else:
+                    ok_p, out_p = self.diag.repair_dns(rid)
                 self.storage.log_audit(uid, rid, "user_repair", ok_p, out_p)
                 d = self.diag.run_vpn_check(rid)
                 txt, needs_fix = self._format_user_check_result(rid, d)
@@ -992,6 +999,7 @@ class WrtDeskBot:
                             reply_markup=self.admin_router_kb(rid),
                             thread_id=tid,
                         )
+                    self.webhooks.emit("support.ticket_created", {"router_id": rid, "telegram_id": uid, "username": uname, "source": "auto_repair_failed"})
             elif action == "support":
                 self.tg.answer_cb(cb_id)
                 self._awaiting_support.add(uid)
@@ -1009,14 +1017,16 @@ class WrtDeskBot:
             target_rid = action
             target_uid = int(rid) if rid.isdigit() else 0
             deleted = self.storage.unbind_user(target_uid, router_id=target_rid)
+            self.webhooks.emit("owner.unbound", {"router_id": target_rid, "telegram_id": target_uid, "deleted": deleted})
             self.tg.answer_cb(cb_id, "Пользователь отвязан" if deleted else "Уже отвязан")
-            self.tg.send_msg(chat_id, f"🚫 Пользователь <code>{target_uid}</code> отвязан от <code>{html.escape(target_rid)}</code>.", thread_id=thread_id)
+            self.tg.edit_msg(chat_id, msg_id, self.format_admin_router_card(target_rid), reply_markup=self.admin_router_kb(target_rid), thread_id=thread_id)
         elif scope == "bc":
-            btext = self._pending_broadcast.pop(rid, None)
-            if action == "cancel" or not btext:
-                self.tg.answer_cb(cb_id, "Отменено")
-                self.tg.edit_msg(chat_id, msg_id, "❌ Рассылка отменена.", thread_id=thread_id)
+            entry = self._pending_broadcast.pop(rid, None)
+            if action == "cancel" or not entry or (time.time() - entry[1] > 900):
+                self.tg.answer_cb(cb_id, "Отменено или устарело")
+                self.tg.edit_msg(chat_id, msg_id, "❌ Рассылка отменена (или истекло время подтверждения).", thread_id=thread_id)
                 return
+            btext = entry[0]
             self.tg.answer_cb(cb_id, "Отправляю рассылку...")
             uids = self.storage.list_distinct_owner_ids(self.cfg.admin_ids)
             sent, blocked = 0, 0
@@ -1204,10 +1214,12 @@ class WrtDeskBot:
                     tid = self.ensure_router_topic(rid)
                     self.tg.send_msg(grp, f"🔴 Роутер <b><code>{html.escape(rid)}</code></b> ушёл в оффлайн ({r.age_s // 60} мин назад).", thread_id=tid)
                     self.storage.set_alert_state(rid, 1)
+                    self.webhooks.emit("router.offline", {"router_id": rid, "age_s": r.age_s})
                 elif r.online and was_off:
                     tid = self.ensure_router_topic(rid)
                     self.tg.send_msg(grp, f"🟢 Роутер <b><code>{html.escape(rid)}</code></b> вернулся в сеть!", thread_id=tid)
                     self.storage.set_alert_state(rid, 0)
+                    self.webhooks.emit("router.online", {"router_id": rid})
 
             now_local = datetime.now(self.cfg.tz)
             today_str = now_local.strftime("%Y-%m-%d")

@@ -61,7 +61,7 @@ class WebhookDispatcher:
         if self.secret:
             headers["X-WrtDesk-Signature"] = sign_webhook_payload(self.secret, ts, body)
         try:
-            resp = self.http.request("POST", self.url, headers=headers, json_body=envelope, timeout=self.timeout)
+            resp = self.http.request("POST", self.url, headers=headers, raw_body=body, timeout=self.timeout)
             return 200 <= resp.status < 300
         except Exception as e:
             log.warning("Outbound webhook %s failed: %s", event, e)

@@ -92,7 +92,7 @@ class DiagnosticEngine:
         parts = [
             "sb=$(podkop get_sing_box_status 2>/dev/null || echo '{}'); ",
             "ts=$(ip -4 addr show tailscale0 2>/dev/null | awk '/inet/{print $2}' | head -n1); ",
-            "whits=$(logread 2>/dev/null | grep -ciE 'local deauth request|Prune association' || echo 0); ",
+            "whits=$(logread 2>/dev/null | grep -ciE 'local deauth request|Prune association' || true); [ -n \"$whits\" ] || whits=0; ",
             "serr=$(logread 2>/dev/null | grep -i 'sing-box' | grep -iE 'timeout|refused|failed|fatal' | grep -v 'error code 0' | tail -n 3 | tr '\\n' ';'); ",
         ]
         for idx, (_, url) in enumerate(eps):

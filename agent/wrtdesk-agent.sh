@@ -61,12 +61,25 @@ collect_and_send() {
         return 0
     fi
 
+    if [ -z "$WRTDESK_AGENT_TOKEN" ]; then
+        echo "[wrtdesk-agent] ERROR: WRTDESK_AGENT_TOKEN is empty" >&2
+        return 1
+    fi
+
     if command -v curl >/dev/null 2>&1; then
-        curl -fsS --max-time 8 -X POST \
-            -H "Authorization: Bearer $WRTDESK_AGENT_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "$payload" \
-            "${WRTDESK_URL%/}/api/agent/heartbeat" >/dev/null 2>&1
+        if [ "${ONCE_MODE:-0}" = "1" ]; then
+            curl -fsS --max-time 8 -X POST \
+                -H "Authorization: Bearer $WRTDESK_AGENT_TOKEN" \
+                -H "Content-Type: application/json" \
+                -d "$payload" \
+                "${WRTDESK_URL%/}/api/agent/heartbeat" >/dev/null
+        else
+            curl -fsS --max-time 8 -X POST \
+                -H "Authorization: Bearer $WRTDESK_AGENT_TOKEN" \
+                -H "Content-Type: application/json" \
+                -d "$payload" \
+                "${WRTDESK_URL%/}/api/agent/heartbeat" >/dev/null 2>&1
+        fi
     else
         wget -qO- --timeout=8 \
             --header="Authorization: Bearer $WRTDESK_AGENT_TOKEN" \
@@ -77,7 +90,7 @@ collect_and_send() {
 }
 
 if [ "${1:-}" = "--once" ]; then
-    collect_and_send
+    ONCE_MODE=1 collect_and_send
     exit $?
 fi
 
