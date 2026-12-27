@@ -92,6 +92,7 @@ class WrtDeskBot:
                 host=str(int_cfg.get("bind_host") or "127.0.0.1"),
                 port=int(int_cfg.get("bind_port") or 18090),
                 token=cfg.integration_api_token,
+                allowed_cidrs=int_cfg.get("allowed_cidrs"),
             )
 
         self._cooldowns: dict[tuple[str, str], float] = {}

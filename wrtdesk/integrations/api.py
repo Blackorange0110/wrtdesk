@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import html
+import ipaddress
 import json
 import logging
 import re
@@ -69,19 +70,34 @@ class WebhookDispatcher:
 
 
 class IntegrationApiServer:
-    """Local/proxied REST API for third-party sales bots (Remnashop, Bedolaga, custom CRM)."""
+    """Local/proxied REST API for mobile apps and third-party sales bots."""
 
-    def __init__(self, bot: "WrtDeskBot", *, host: str = "127.0.0.1", port: int = 18090, token: str = ""):
+    def __init__(
+        self,
+        bot: "WrtDeskBot",
+        *,
+        host: str = "127.0.0.1",
+        port: int = 18090,
+        token: str = "",
+        allowed_cidrs: list[str] | None = None,
+    ):
         self.bot = bot
         self.host = host
         self.port = int(port)
         self.token = token.strip()
+        self.allowed_nets = []
+        for c in (allowed_cidrs or ["127.0.0.1/8", "::1/128", "100.64.0.0/10"]):
+            try:
+                self.allowed_nets.append(ipaddress.ip_network(str(c), strict=False))
+            except ValueError:
+                pass
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
     def _make_handler(self) -> type[BaseHTTPRequestHandler]:
         bot = self.bot
         expected_token = self.token
+        allowed_nets = self.allowed_nets
 
         class IntegrationHandler(BaseHTTPRequestHandler):
             def log_message(self, fmt: str, *args: Any) -> None:
@@ -95,7 +111,22 @@ class IntegrationApiServer:
                 self.end_headers()
                 self.wfile.write(raw)
 
+            def _ip_allowed(self) -> bool:
+                if not allowed_nets:
+                    return True
+                peer = (self.client_address[0] if getattr(self, "client_address", None) else "") or ""
+                if peer.startswith("::ffff:"):
+                    peer = peer[7:]
+                try:
+                    ip_obj = ipaddress.ip_address(peer)
+                except ValueError:
+                    return False
+                return any(ip_obj in net for net in allowed_nets)
+
             def _auth_ok(self) -> bool:
+                if not self._ip_allowed():
+                    self._send(403, {"ok": False, "error": "client IP not allowed"})
+                    return False
                 if not expected_token:
                     self._send(503, {"ok": False, "error": "integration_api token is not configured"})
                     return False
@@ -117,6 +148,69 @@ class IntegrationApiServer:
                     self._send(200, {"ok": True, "service": "wrtdesk-integration-api"})
                     return
                 if not self._auth_ok():
+                    return
+
+                if self.path == "/api/v1/fleet":
+                    routers = bot.inventory.list_routers()
+                    owners_all = bot.storage.list_all_owners()
+                    owners_by_rid: dict[str, list[dict[str, Any]]] = {}
+                    for r_id, tid, uname in owners_all:
+                        owners_by_rid.setdefault(r_id, []).append({"telegram_id": tid, "username": uname})
+                    items = []
+                    on_cnt, prob_cnt = 0, 0
+                    for r in sorted(routers.values(), key=lambda x: (not bot._is_problem_router(x), not x.online, x.age_s, x.id)):
+                        is_prob = bot._is_problem_router(r)
+                        if r.online:
+                            on_cnt += 1
+                        if is_prob:
+                            prob_cnt += 1
+                        items.append(
+                            {
+                                "id": r.id,
+                                "name": r.name,
+                                "source": r.source,
+                                "online": r.online,
+                                "problem": is_prob,
+                                "age_s": r.age_s,
+                                "model": r.model,
+                                "release": r.release,
+                                "uptime": r.uptime,
+                                "temp": r.temp,
+                                "podkop": r.podkop,
+                                "tailscale": r.tailscale,
+                                "health": r.health,
+                                "owners": owners_by_rid.get(r.id, []),
+                            }
+                        )
+                    self._send(
+                        200,
+                        {
+                            "ok": True,
+                            "brand": bot.cfg.brand_name,
+                            "summary": {
+                                "total": len(items),
+                                "online": on_cnt,
+                                "offline": len(items) - on_cnt,
+                                "problems": prob_cnt,
+                                "owners": len(owners_all),
+                            },
+                            "routers": items,
+                        },
+                    )
+                    return
+
+                if self.path == "/api/v1/audit":
+                    rows = bot.storage.list_recent_audit(25)
+                    self._send(
+                        200,
+                        {
+                            "ok": True,
+                            "items": [
+                                {"ts": ts, "actor_id": aid, "router_id": rid, "action": act, "ok": ok, "summary": summ}
+                                for ts, aid, rid, act, ok, summ in rows
+                            ],
+                        },
+                    )
                     return
 
                 m = re.fullmatch(r"/api/v1/routers/([^/]+)/status", self.path)
@@ -276,7 +370,62 @@ class IntegrationApiServer:
                     self._send(200, {"ok": True, "router_id": rid})
                     return
 
-                # 5. POST /api/v1/notify
+                # 5. POST /api/v1/routers/{router_id}/action (mobile app / admin 1-click actions)
+                m_act = re.fullmatch(r"/api/v1/routers/([^/]+)/action", self.path)
+                if m_act:
+                    rid = urllib.parse.unquote(m_act[1])
+                    action = str(body.get("action") or "").strip().lower()
+                    if not is_valid_router_id(rid) or rid not in bot.inventory.list_routers():
+                        self._send(404, {"ok": False, "error": "router not found"})
+                        return
+                    if action == "diag":
+                        d = bot.diag.run_vpn_check(rid)
+                        bot.storage.log_audit(0, rid, "api:diag", bool(d.get("ok")), "ok" if d.get("ok") else str(d.get("raw", ""))[:120])
+                        self._send(200, {"ok": bool(d.get("ok")), "action": action, "data": d})
+                        return
+                    if action == "wifi_info":
+                        ok, out = bot.diag.get_wifi_info(rid)
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "logs":
+                        ok, out = bot.diag.get_router_logs(rid)
+                        bot.storage.log_audit(0, rid, "api:logs", ok, "ok" if ok else out[:120])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "auto_repair":
+                        ok, out = bot.diag.auto_repair(rid)
+                        bot.storage.log_audit(0, rid, "api:auto_repair", ok, out[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "podkop_restart":
+                        ok, out = bot.diag.repair_podkop(rid)
+                        bot.storage.log_audit(0, rid, "api:podkop_restart", ok, out[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "dns_restart":
+                        ok, out = bot.diag.repair_dns(rid)
+                        bot.storage.log_audit(0, rid, "api:dns_restart", ok, out[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "split5g":
+                        ok, out = bot.diag.repair_split5g(rid)
+                        bot.storage.log_audit(0, rid, "api:split5g", ok, out[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "tailscale_fix":
+                        ok, out = bot.diag.repair_tailscale(rid)
+                        bot.storage.log_audit(0, rid, "api:tailscale_fix", ok, out[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    if action == "reboot":
+                        ok, out = bot.diag.reboot_router(rid)
+                        bot.storage.log_audit(0, rid, "api:reboot", ok, out[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
+                    self._send(400, {"ok": False, "error": f"unsupported action: {action}"})
+                    return
+
+                # 6. POST /api/v1/notify
                 if self.path == "/api/v1/notify":
                     rid = str(body.get("router_id") or "").strip()
                     text = str(body.get("text") or "").strip()
