@@ -13,7 +13,7 @@ from . import __version__
 from .bot import WrtDeskBot
 from .config import load_config
 from .inventory import build_inventory
-from .license import generate_keypair, issue_license, verify_license
+from .license import verify_license
 from .subscriptions import build_subscriptions
 from .telegram_api import TelegramClient
 
@@ -42,10 +42,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         else:
             report(False, "Telegram getMe", str(me.get("description")))
 
+    from .storage import Storage
     lic = verify_license(cfg.license_key, expected_bot_id=bot_id)
-    report(True, "License", f"tier={lic.tier}, max_routers={lic.max_routers}, status={lic.reason}")
+    report(True, "Edition", f"tier={lic.tier}, status={lic.reason}")
 
-    inv = build_inventory(cfg, lic)
+    inv = build_inventory(cfg, lic, storage=Storage(cfg.db_path))
     if not inv.providers:
         report(False, "Inventory", "не включён ни один провайдер (hub_api / hub_db / yaml)")
     for p in inv.providers:
@@ -114,32 +115,6 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_keygen(_: argparse.Namespace) -> int:
-    priv, pub = generate_keypair()
-    print(f"PRIVATE_KEY (хранить в секрете вне Git!):\n{priv}\n")
-    print(f"PUBLIC_KEY (вшить в wrtdesk/license.py или WRTDESK_LICENSE_PUBKEY):\n{pub}")
-    return 0
-
-
-def cmd_issue_license(args: argparse.Namespace) -> int:
-    key = issue_license(
-        args.private_key,
-        tier=args.tier,
-        customer=args.customer,
-        bot_id=args.bot_id,
-        max_routers=args.max_routers,
-        updates_until=args.updates_until,
-    )
-    print(key)
-    return 0
-
-
-def cmd_verify_license(args: argparse.Namespace) -> int:
-    st = verify_license(args.license_key, expected_bot_id=args.bot_id, public_key_b64=args.public_key)
-    print(f"valid={st.valid} tier={st.tier} max_routers={st.max_routers} customer={st.customer!r} updates_until={st.updates_until!r} reason={st.reason}")
-    return 0 if st.valid else 1
-
-
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="wrtdesk", description=f"WrtDesk CLI v{__version__}")
     p.add_argument("--config", default=None)
@@ -155,23 +130,6 @@ def main(argv: list[str] | None = None) -> int:
     p_init = sub.add_parser("init", help="Создать стартовые конфиги")
     p_init.add_argument("--dir", default=".")
     p_init.set_defaults(func=cmd_init)
-
-    sub.add_parser("keygen", help="Сгенерировать пару ключей Ed25519").set_defaults(func=cmd_keygen)
-
-    p_iss = sub.add_parser("issue-license", help="Выпустить офлайн-ключ лицензии")
-    p_iss.add_argument("--private-key", required=True)
-    p_iss.add_argument("--tier", required=True, choices=["demo", "starter", "pro", "fleet"])
-    p_iss.add_argument("--customer", required=True)
-    p_iss.add_argument("--bot-id", type=int, default=0)
-    p_iss.add_argument("--max-routers", type=int, default=None)
-    p_iss.add_argument("--updates-until", default="")
-    p_iss.set_defaults(func=cmd_issue_license)
-
-    p_ver = sub.add_parser("verify-license", help="Проверить ключ лицензии")
-    p_ver.add_argument("--license-key", required=True)
-    p_ver.add_argument("--public-key", required=True)
-    p_ver.add_argument("--bot-id", type=int, default=0)
-    p_ver.set_defaults(func=cmd_verify_license)
 
     args = p.parse_args(argv)
     return int(args.func(args))

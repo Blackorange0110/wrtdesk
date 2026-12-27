@@ -153,6 +153,45 @@ class IntegrationApiServer:
                 self._send(404, {"ok": False, "error": "not found"})
 
             def do_POST(self) -> None:
+                # 0. Native WrtDesk Agent heartbeat (separate agent bearer token)
+                if self.path == "/api/agent/heartbeat":
+                    agent_tok = bot.cfg.agent_token or expected_token
+                    if not agent_tok:
+                        self._send(503, {"ok": False, "error": "WRTDESK_AGENT_TOKEN is not configured"})
+                        return
+                    auth = (self.headers.get("Authorization") or "").strip()
+                    if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:].strip(), agent_tok):
+                        self._send(401, {"ok": False, "error": "unauthorized agent"})
+                        return
+                    try:
+                        body = self._read_json()
+                    except Exception as e:
+                        self._send(400, {"ok": False, "error": f"invalid json: {e}"})
+                        return
+                    rid = str(body.get("router_id") or "").strip()
+                    if not is_valid_router_id(rid):
+                        self._send(400, {"ok": False, "error": "invalid router_id"})
+                        return
+                    st = {
+                        "podkop": body.get("podkop") if isinstance(body.get("podkop"), dict) else {},
+                        "tailscale": body.get("tailscale") if isinstance(body.get("tailscale"), dict) else {},
+                        "health": body.get("health") if isinstance(body.get("health"), dict) else {},
+                    }
+                    bot.storage.upsert_managed_router(
+                        rid,
+                        name=str(body.get("name") or rid),
+                        ssh_host=str(body.get("ssh_host") or "127.0.0.1"),
+                        ssh_port=int(body.get("ssh_port") or 22),
+                        ssh_user=str(body.get("ssh_user") or "root"),
+                        model=str(body.get("model") or "OpenWrt"),
+                        release=str(body.get("release") or "—"),
+                        uptime=int(body.get("uptime") or 0),
+                        temp=str(body.get("temp") or "—"),
+                        status_json=json.dumps(st, ensure_ascii=False),
+                    )
+                    self._send(200, {"ok": True, "router_id": rid})
+                    return
+
                 if not self._auth_ok():
                     return
                 try:

@@ -14,7 +14,7 @@ from typing import Any
 from tests.mock_panels import start_mock_stand
 from wrtdesk.bot import WrtDeskBot
 from wrtdesk.config import AppConfig, DEFAULT_MESSAGES, parse_tz
-from wrtdesk.license import generate_keypair, issue_license, verify_license
+from wrtdesk.license import verify_license
 from wrtdesk.storage import Storage, hash_token
 
 
@@ -65,37 +65,13 @@ class WrtDeskTestSuite(unittest.TestCase):
         cls.srv.shutdown()
         cls.srv.server_close()
 
-    def test_license_ed25519_and_perpetual_fallback(self) -> None:
-        priv, pub = generate_keypair()
-        key = issue_license(
-            priv,
-            tier="pro",
-            customer="Acme Net",
-            bot_id=8954804954,
-            updates_until="2026-06-01",
-        )
-        ok_st = verify_license(key, expected_bot_id=8954804954, public_key_b64=pub, today=date(2026, 5, 1))
-        self.assertTrue(ok_st.valid)
-        self.assertEqual(ok_st.tier, "pro")
-        self.assertEqual(ok_st.max_routers, 100)
-        self.assertFalse(ok_st.updates_expired)
-        self.assertTrue(ok_st.has_feature("remnawave"))
-
-        # Perpetual fallback after updates_until
-        exp_st = verify_license(key, expected_bot_id=8954804954, public_key_b64=pub, today=date(2026, 12, 27))
-        self.assertTrue(exp_st.valid)
-        self.assertTrue(exp_st.updates_expired)
-        self.assertEqual(exp_st.tier, "pro")
-
-        # Wrong bot_id -> fallback to demo
-        wrong_bot = verify_license(key, expected_bot_id=111111, public_key_b64=pub)
-        self.assertFalse(wrong_bot.valid)
-        self.assertEqual(wrong_bot.tier, "demo")
-        self.assertEqual(wrong_bot.max_routers, 5)
-
-        # Tampered payload -> rejected
-        tampered = key[:-3] + "AAA"
-        self.assertFalse(verify_license(tampered, public_key_b64=pub).valid)
+    def test_oss_edition_zero_caps(self) -> None:
+        st = verify_license("")
+        self.assertTrue(st.valid)
+        self.assertEqual(st.tier, "oss")
+        self.assertTrue(st.has_feature("agent"))
+        self.assertTrue(st.has_feature("integration_api"))
+        self.assertTrue(st.has_feature("broadcast"))
 
     def test_storage_bind_token_hashed_and_single_use(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -116,9 +92,6 @@ class WrtDeskTestSuite(unittest.TestCase):
             self.assertEqual(status2, "used")
 
     def test_end_to_end_bot_hub_api_yaml_and_all_sub_providers(self) -> None:
-        priv, pub = generate_keypair()
-        lic_key = issue_license(priv, tier="pro", customer="TestLab", bot_id=8954804954, updates_until="2027-12-31")
-
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
             # Create standalone routers.yaml + mock hub.db
@@ -172,8 +145,6 @@ routers:
                 },
                 env={
                     "BOT_TOKEN": "fake",
-                    "LICENSE_KEY": lic_key,
-                    "WRTDESK_LICENSE_PUBKEY": pub,
                     "OWRT_HUB_API_TOKEN": "test-hub-token",
                     "PANEL_3XUI_USERNAME": "admin",
                     "PANEL_3XUI_PASSWORD": "secret",
@@ -185,74 +156,65 @@ routers:
                 tz=parse_tz("UTC+3"),
             )
 
-            import os
-            old_pub = os.environ.get("WRTDESK_LICENSE_PUBKEY")
-            os.environ["WRTDESK_LICENSE_PUBKEY"] = pub
-            try:
-                tg = FakeTelegram()
-                bot = WrtDeskBot(cfg, tg_client=tg)
-                bot.init_identity()
+            tg = FakeTelegram()
+            bot = WrtDeskBot(cfg, tg_client=tg)
+            bot.init_identity()
 
-                # 1. Composite inventory sees hub_api + hub_db + yaml
-                routers = bot.inventory.list_routers()
-                self.assertIn("rb03-pilot", routers)
-                self.assertIn("cudy-tr3000", routers)
-                self.assertIn("hubdb-node-1", routers)
-                self.assertIn("yaml-office-1", routers)
+            # 1. Composite inventory sees hub_api + hub_db + yaml
+            routers = bot.inventory.list_routers()
+            self.assertIn("rb03-pilot", routers)
+            self.assertIn("cudy-tr3000", routers)
+            self.assertIn("hubdb-node-1", routers)
+            self.assertIn("yaml-office-1", routers)
 
-                # 2. Subscriptions: http_header (HEAD + GET Range fallback), 3x-ui (email + subId), Remnawave
-                s_head = bot.subs.fetch("demo1", provider="http_header", client_name="Demo")
-                self.assertTrue(s_head.ok)
-                self.assertGreater(s_head.expire_ts, 0)
+            # 2. Subscriptions: http_header (HEAD + GET Range fallback), 3x-ui (email + subId), Remnawave
+            s_head = bot.subs.fetch("demo1", provider="http_header", client_name="Demo")
+            self.assertTrue(s_head.ok)
+            self.assertGreater(s_head.expire_ts, 0)
 
-                s_get_fb = bot.subs.fetch(f"{self.base_url}/sub/head-blocked", provider="http_header", client_name="Fallback")
-                self.assertTrue(s_get_fb.ok)
-                self.assertEqual(s_get_fb.total_bytes, 0)
+            s_get_fb = bot.subs.fetch(f"{self.base_url}/sub/head-blocked", provider="http_header", client_name="Fallback")
+            self.assertTrue(s_get_fb.ok)
+            self.assertEqual(s_get_fb.total_bytes, 0)
 
-                s_3xui = bot.subs.fetch("alice@example.com", provider="3xui")
-                self.assertTrue(s_3xui.ok)
-                self.assertEqual(s_3xui.client_name, "alice@example.com")
+            s_3xui = bot.subs.fetch("alice@example.com", provider="3xui")
+            self.assertTrue(s_3xui.ok)
+            self.assertEqual(s_3xui.client_name, "alice@example.com")
 
-                s_3xui_sub = bot.subs.fetch("subId:sub123", provider="3xui")
-                self.assertTrue(s_3xui_sub.ok)
+            s_3xui_sub = bot.subs.fetch("subId:sub123", provider="3xui")
+            self.assertTrue(s_3xui_sub.ok)
 
-                s_rw = bot.subs.fetch("ivan_rw", provider="remnawave")
-                self.assertTrue(s_rw.ok)
-                self.assertEqual(s_rw.last_sub_request, "sing-box/1.11")
+            s_rw = bot.subs.fetch("ivan_rw", provider="remnawave")
+            self.assertTrue(s_rw.ok)
+            self.assertEqual(s_rw.last_sub_request, "sing-box/1.11")
 
-                # 3. Admin /bind -> Client /start bind_... -> Client /check (via Hub API) -> Admin /broadcast
-                bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777, "username": "adm"}, "text": "/bind rb03-pilot"})
-                bind_msg = tg.sent[-1]["text"]
-                self.assertIn("https://t.me/owrt_support_test_bot?start=bind_", bind_msg)
-                tok = bind_msg.split("start=bind_")[1].split("<")[0]
+            # 3. Admin /bind -> Client /start bind_... -> Client /check (via Hub API) -> Admin /broadcast
+            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777, "username": "adm"}, "text": "/bind rb03-pilot"})
+            bind_msg = tg.sent[-1]["text"]
+            self.assertIn("https://t.me/owrt_support_test_bot?start=bind_", bind_msg)
+            tok = bind_msg.split("start=bind_")[1].split("<")[0]
 
-                bot.handle_message({"chat": {"id": 5001, "type": "private"}, "from": {"id": 5001, "username": "client1"}, "text": f"/start bind_{tok}"})
-                self.assertEqual(bot.storage.get_user_routers(5001), ["rb03-pilot"])
+            bot.handle_message({"chat": {"id": 5001, "type": "private"}, "from": {"id": 5001, "username": "client1"}, "text": f"/start bind_{tok}"})
+            self.assertEqual(bot.storage.get_user_routers(5001), ["rb03-pilot"])
 
-                # Bind 3x-ui sub via /setsub and verify /expiring
-                bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/setsub rb03-pilot 3xui alice@example.com Алиса"})
-                rep = bot.check_expiring_subs(notify_clients=False)
-                self.assertIn("rb03-pilot", rep)
-                self.assertIn("Алиса", rep)
+            # Bind 3x-ui sub via /setsub and verify /expiring
+            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/setsub rb03-pilot 3xui alice@example.com Алиса"})
+            rep = bot.check_expiring_subs(notify_clients=False)
+            self.assertIn("rb03-pilot", rep)
+            self.assertIn("Алиса", rep)
 
-                # Client check via Hub API action proxy
-                bot.handle_callback({"id": "cb1", "from": {"id": 5001, "username": "client1"}, "message": {"chat": {"id": 5001}}, "data": "u:check:rb03-pilot"})
-                self.assertIn("работает", tg.sent[-1]["text"])
+            # Client check via Hub API action proxy
+            bot.handle_callback({"id": "cb1", "from": {"id": 5001, "username": "client1"}, "message": {"chat": {"id": 5001}}, "data": "u:check:rb03-pilot"})
+            self.assertIn("работает", tg.sent[-1]["text"])
 
-                # Broadcast preview + confirm
-                bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/broadcast Плановые работы в 03:00"})
-                cb_send = tg.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
-                bot.handle_callback({"id": "cb2", "from": {"id": 777}, "message": {"chat": {"id": 777}}, "data": cb_send})
-                self.assertTrue(any(m["chat_id"] == 5001 and "Плановые работы" in m["text"] for m in tg.sent))
+            # Broadcast preview + confirm
+            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/broadcast Плановые работы в 03:00"})
+            cb_send = tg.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+            bot.handle_callback({"id": "cb2", "from": {"id": 777}, "message": {"chat": {"id": 777}}, "data": cb_send})
+            self.assertTrue(any(m["chat_id"] == 5001 and "Плановые работы" in m["text"] for m in tg.sent))
 
-                # Monitor offline alert for cudy-tr3000 (offline 30 min)
-                bot.monitor_once()
-                self.assertTrue(any(m["chat_id"] == -100999 and "cudy-tr3000" in m["text"] and "оффлайн" in m["text"] for m in tg.sent))
-            finally:
-                if old_pub is None:
-                    os.environ.pop("WRTDESK_LICENSE_PUBKEY", None)
-                else:
-                    os.environ["WRTDESK_LICENSE_PUBKEY"] = old_pub
+            # Monitor offline alert for cudy-tr3000 (offline 30 min)
+            bot.monitor_once()
+            self.assertTrue(any(m["chat_id"] == -100999 and "cudy-tr3000" in m["text"] and "оффлайн" in m["text"] for m in tg.sent))
 
     def test_integration_api_webhooks_and_billing_module_toggle(self) -> None:
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -285,12 +247,13 @@ routers:
                         "brand": {"name": "WrtDesk"},
                         "modules": {"wifi_split5g": True, "dns_repair": True, "billing": False, "integration_api": True},
                         "telegram": {"admin_ids": [777]},
-                        "inventory": {"mode": "hub_api", "hub_api": {"enabled": True, "base_url": self.base_url}},
+                        "inventory": {"mode": "composite", "agent": {"enabled": True}, "hub_api": {"enabled": True, "base_url": self.base_url}},
                         "integration": {"bind_host": "127.0.0.1", "bind_port": 0, "outbound_webhook_url": f"http://127.0.0.1:{hook_port}/hook"},
                     },
                     env={
                         "BOT_TOKEN": "fake",
                         "OWRT_HUB_API_TOKEN": "test-hub-token",
+                        "WRTDESK_AGENT_TOKEN": "agent-tok-1",
                         "WRTDESK_INTEGRATION_TOKEN": "shop-secret-tok",
                         "WRTDESK_WEBHOOK_SECRET": "wh-secret-key",
                     },
@@ -314,6 +277,27 @@ routers:
                     hc = HttpClient()
                     hdrs = {"Authorization": "Bearer shop-secret-tok"}
                     api_base = f"http://127.0.0.1:{api_port}"
+
+                    # 0. Native WrtDesk Agent heartbeat (zero OWRT Hub dependency)
+                    r_hb = hc.request(
+                        "POST",
+                        f"{api_base}/api/agent/heartbeat",
+                        headers={"Authorization": "Bearer agent-tok-1"},
+                        json_body={
+                            "router_id": "native-cudy",
+                            "name": "Cudy Native",
+                            "ssh_host": "127.0.0.1",
+                            "ssh_port": 19135,
+                            "model": "Cudy TR3000",
+                            "release": "OpenWrt 25.12.6",
+                            "uptime": 7200,
+                            "temp": "45°C",
+                            "podkop": {"singbox_up": True},
+                            "health": {"overlay_pct": 18},
+                        },
+                    )
+                    self.assertEqual(r_hb.status, 200)
+                    self.assertIn("native-cudy", bot.inventory.list_routers())
 
                     # Unauthorized rejected
                     r_unauth = hc.request("GET", f"{api_base}/api/v1/routers/rb03-pilot/status")

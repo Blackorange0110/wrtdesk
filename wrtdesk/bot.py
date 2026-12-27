@@ -63,7 +63,7 @@ class WrtDeskBot:
             self.storage.set_setting("admin_group_id", str(cfg.config_admin_group_id))
         self.tg = tg_client or TelegramClient(cfg.bot_token)
         self.lic: LicenseStatus = verify_license(cfg.license_key)
-        self.inventory: CompositeInventory = build_inventory(cfg, self.lic)
+        self.inventory: CompositeInventory = build_inventory(cfg, self.lic, storage=self.storage)
         self.subs: SubscriptionManager = build_subscriptions(cfg, self.lic)
         self.diag = DiagnosticEngine(cfg, self.inventory)
         int_cfg = cfg.raw.get("integration", {})
@@ -90,7 +90,7 @@ class WrtDeskBot:
         me = self.tg.get_me()
         if me.get("ok"):
             self.lic = verify_license(self.cfg.license_key, expected_bot_id=self.tg.bot_id)
-            self.inventory = build_inventory(self.cfg, self.lic)
+            self.inventory = build_inventory(self.cfg, self.lic, storage=self.storage)
             self.subs = build_subscriptions(self.cfg, self.lic)
             self.diag = DiagnosticEngine(self.cfg, self.inventory)
 

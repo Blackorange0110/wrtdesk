@@ -77,6 +77,19 @@ class Storage:
                     billing_url TEXT NOT NULL DEFAULT '',
                     updated_at INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS managed_routers (
+                    router_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL DEFAULT '',
+                    ssh_host TEXT NOT NULL DEFAULT '127.0.0.1',
+                    ssh_port INTEGER NOT NULL DEFAULT 22,
+                    ssh_user TEXT NOT NULL DEFAULT 'root',
+                    model TEXT NOT NULL DEFAULT 'OpenWrt',
+                    release TEXT NOT NULL DEFAULT '—',
+                    uptime INTEGER NOT NULL DEFAULT 0,
+                    temp TEXT NOT NULL DEFAULT '—',
+                    status_json TEXT NOT NULL DEFAULT '{}',
+                    last_seen INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE TABLE IF NOT EXISTS alert_state (
                     router_id TEXT PRIMARY KEY,
                     was_offline INTEGER DEFAULT 0,
@@ -357,3 +370,65 @@ class Storage:
                 (int(time.time()), int(actor_id), router_id, action, 1 if ok else 0, summary[:500]),
             )
             con.commit()
+
+    # --- Native WrtDesk Agent routers ---
+    def upsert_managed_router(
+        self,
+        router_id: str,
+        *,
+        name: str = "",
+        ssh_host: str = "127.0.0.1",
+        ssh_port: int = 22,
+        ssh_user: str = "root",
+        model: str = "OpenWrt",
+        release: str = "—",
+        uptime: int = 0,
+        temp: str = "—",
+        status_json: str = "{}",
+    ) -> None:
+        with self._connect() as con:
+            con.execute(
+                """
+                INSERT OR REPLACE INTO managed_routers(
+                    router_id, name, ssh_host, ssh_port, ssh_user,
+                    model, release, uptime, temp, status_json, last_seen
+                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    router_id,
+                    name or router_id,
+                    ssh_host or "127.0.0.1",
+                    int(ssh_port or 22),
+                    ssh_user or "root",
+                    model or "OpenWrt",
+                    release or "—",
+                    int(uptime or 0),
+                    temp or "—",
+                    status_json or "{}",
+                    int(time.time()),
+                ),
+            )
+            con.commit()
+
+    def list_managed_routers(self) -> list[dict]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT router_id, name, ssh_host, ssh_port, ssh_user, model, release, uptime, temp, status_json, last_seen "
+                "FROM managed_routers ORDER BY router_id"
+            ).fetchall()
+        return [
+            {
+                "id": r[0],
+                "name": r[1] or r[0],
+                "ssh_host": r[2] or "127.0.0.1",
+                "ssh_port": int(r[3] or 22),
+                "ssh_user": r[4] or "root",
+                "model": r[5] or "OpenWrt",
+                "release": r[6] or "—",
+                "uptime": int(r[7] or 0),
+                "temp": r[8] or "—",
+                "status_json": r[9] or "{}",
+                "last_seen": int(r[10] or 0),
+            }
+            for r in rows
+        ]

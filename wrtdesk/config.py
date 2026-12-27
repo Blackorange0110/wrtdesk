@@ -1,6 +1,7 @@
 """Configuration loader for WrtDesk (config.yaml + .env + messages.yaml)."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -8,7 +9,22 @@ from datetime import timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import yaml
+try:
+    import yaml  # type: ignore
+except ImportError:
+    yaml = None
+
+
+def _load_structured(path: Path) -> Any:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix.lower() == ".json":
+        return json.loads(text)
+    if yaml is not None:
+        return yaml.safe_load(text)
+    try:
+        return json.loads(text)
+    except Exception as e:
+        raise RuntimeError(f"Для чтения {path.name} установите PyYAML или используйте формат .json") from e
 
 ROUTER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -76,6 +92,10 @@ class AppConfig:
     @property
     def hub_api_token(self) -> str:
         return self.env.get("OWRT_HUB_API_TOKEN", "")
+
+    @property
+    def agent_token(self) -> str:
+        return self.env.get("WRTDESK_AGENT_TOKEN", "")
 
     @property
     def integration_api_token(self) -> str:
@@ -168,7 +188,7 @@ def load_config(
     cfg_p = Path(config_path or os.environ.get("WRTDESK_CONFIG", "config.yaml"))
     raw: dict[str, Any] = {}
     if cfg_p.exists():
-        raw = yaml.safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+        raw = _load_structured(cfg_p) or {}
 
     env_p = Path(env_path or os.environ.get("WRTDESK_ENV", ".env"))
     merged_env = load_dotenv(env_p)
@@ -179,7 +199,7 @@ def load_config(
     msg_p = Path(messages_path or os.environ.get("WRTDESK_MESSAGES", "messages.yaml"))
     msgs = dict(DEFAULT_MESSAGES)
     if msg_p.exists():
-        loaded = yaml.safe_load(msg_p.read_text(encoding="utf-8")) or {}
+        loaded = _load_structured(msg_p) or {}
         if isinstance(loaded, dict):
             msgs.update({str(k): str(v) for k, v in loaded.items()})
 

@@ -3,9 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import yaml
-
-from ..config import is_valid_router_id
+from ..config import _load_structured, is_valid_router_id
 from . import BaseInventoryProvider, RouterRecord
 
 
@@ -20,7 +18,7 @@ class YamlInventory(BaseInventoryProvider):
     def list_routers(self) -> dict[str, RouterRecord]:
         if not self.yaml_path.exists():
             return {}
-        data = yaml.safe_load(self.yaml_path.read_text(encoding="utf-8")) or {}
+        data = _load_structured(self.yaml_path) or {}
         res: dict[str, RouterRecord] = {}
         for item in data.get("routers") or []:
             if not isinstance(item, dict):

@@ -72,7 +72,8 @@ class CompositeInventory:
         return self.list_routers().get(router_id)
 
 
-def build_inventory(cfg: AppConfig, lic: LicenseStatus) -> CompositeInventory:
+def build_inventory(cfg: AppConfig, lic: LicenseStatus, *, storage: Any = None) -> CompositeInventory:
+    from .agent_inv import AgentInventory
     from .hub_api import HubApiInventory
     from .hub_db import HubDbInventory
     from .yaml_inv import YamlInventory
@@ -85,6 +86,17 @@ def build_inventory(cfg: AppConfig, lic: LicenseStatus) -> CompositeInventory:
     default_key = str(ssh_cfg.get("default_key") or "")
 
     providers: list[BaseInventoryProvider] = []
+
+    if mode in ("agent", "composite") and storage is not None and lic.has_feature("agent"):
+        ag = inv_cfg.get("agent", {})
+        if mode == "agent" or ag.get("enabled", True):
+            providers.append(
+                AgentInventory(
+                    storage=storage,
+                    online_ttl_sec=int(ag.get("online_ttl_sec", 300)),
+                    default_key=default_key,
+                )
+            )
 
     if mode in ("hub_api", "composite") and lic.has_feature("hub"):
         ha = inv_cfg.get("hub_api", {})
