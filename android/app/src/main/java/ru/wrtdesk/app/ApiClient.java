@@ -60,7 +60,7 @@ public final class ApiClient {
         JSONObject body = new JSONObject();
         body.put("action", action);
         String enc = URLEncoder.encode(routerId, "UTF-8");
-        return request("POST", "/api/v1/routers/" + enc + "/action", body, 45000);
+        return request("POST", "/api/v1/routers/" + enc + "/action", body, 85000);
     }
 
     public JSONObject createBindLink(String routerId) throws Exception {

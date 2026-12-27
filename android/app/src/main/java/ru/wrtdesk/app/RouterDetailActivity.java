@@ -242,7 +242,18 @@ public class RouterDetailActivity extends Activity {
                 String formatted = formatResult(action, res);
                 mainHandler.post(() -> outputBox.setText(formatted));
             } catch (Exception e) {
-                mainHandler.post(() -> outputBox.setText("❌ Ошибка: " + e.getMessage()));
+                String raw = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                String low = raw.toLowerCase(Locale.US);
+                boolean isNetInterrupt = low.contains("timeout") || low.contains("timed out")
+                        || low.contains("reset") || low.contains("eof") || low.contains("broken pipe");
+                boolean isRestartAct = "podkop_restart".equals(action) || "dns_restart".equals(action)
+                        || "tailscale_fix".equals(action) || "auto_repair".equals(action);
+                String msg = (isNetInterrupt && isRestartAct)
+                        ? "⏱ Связь прервалась во время перезапуска (" + raw + ").\n\n"
+                        + "Если телефон сейчас подключён через этот же роутер — это нормально: перезапуск Podkop/DNS на пару секунд сбрасывает текущую сессию, но команда завершается на роутере.\n\n"
+                        + "Нажмите «🔍 Диагностика» через 5–10 секунд, чтобы проверить новый статус."
+                        : "❌ Ошибка: " + raw;
+                mainHandler.post(() -> outputBox.setText(msg));
             }
         });
     }

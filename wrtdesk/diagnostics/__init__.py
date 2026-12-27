@@ -148,8 +148,8 @@ class DiagnosticEngine:
         return self._run_remote(
             router_id,
             "podkop_restart",
-            "/usr/bin/podkop restart >/dev/null 2>&1 && sleep 3 && podkop get_sing_box_status",
-            timeout=45,
+            "/usr/bin/podkop restart </dev/null >/dev/null 2>&1 && sleep 3 && podkop get_sing_box_status",
+            timeout=75,
         )
 
     def repair_split5g(self, router_id: str) -> tuple[bool, str]:
@@ -179,7 +179,7 @@ class DiagnosticEngine:
             "tailscale set --accept-dns=false --accept-routes=false || true; "
             "ip -4 addr show tailscale0 2>/dev/null | awk '/inet/{print $2}'"
         )
-        return self._run_remote(router_id, "tailscale_fix", script, timeout=30)
+        return self._run_remote(router_id, "tailscale_fix", script, timeout=40)
 
     def repair_dns(self, router_id: str) -> tuple[bool, str]:
         if "dns" not in self.enabled_actions:
@@ -187,8 +187,8 @@ class DiagnosticEngine:
         return self._run_remote(
             router_id,
             "dns_restart",
-            "/etc/init.d/dnsmasq restart && sleep 2 && pgrep dnsmasq | head -n1",
-            timeout=20,
+            "/etc/init.d/dnsmasq restart </dev/null >/dev/null 2>&1 && sleep 2 && pgrep dnsmasq | head -n1",
+            timeout=25,
         )
 
     def get_router_logs(self, router_id: str) -> tuple[bool, str]:
