@@ -129,14 +129,10 @@ class WrtDeskBot:
 
     def _register_commands(self) -> None:
         user_cmds = [
-            {"command": "start", "description": "🏠 Главное меню"},
-            {"command": "status", "description": "📡 Состояние моего роутера"},
+            {"command": "start", "description": "🏠 Мой роутер"},
             {"command": "check", "description": "⚡ Проверить интернет"},
-            {"command": "wifi", "description": "📶 Мои сети Wi-Fi"},
+            {"command": "support", "description": "🆘 Написать мастеру"},
         ]
-        if self.billing_enabled:
-            user_cmds.append({"command": "billing", "description": "⏳ Моя подписка"})
-        user_cmds.append({"command": "support", "description": "🆘 Написать мастеру"})
         self.tg.call("setMyCommands", {"commands": user_cmds})
 
         admin_cmds = [
@@ -185,25 +181,17 @@ class WrtDeskBot:
                 {"text": "🔧 Починить в 1 клик", "callback_data": f"u:repair:{router_id}"},
             ],
         ]
-        row2 = [{"text": "📶 Мои сети Wi-Fi", "callback_data": f"u:wifi:{router_id}"}]
+        row2 = [{"text": "📶 Мой Wi-Fi", "callback_data": f"u:wifi:{router_id}"}]
         if self.billing_enabled:
-            row2.append({"text": "⏳ Моя подписка", "callback_data": f"u:billing:{router_id}"})
+            row2.append({"text": "⏳ Подписка и оплата", "callback_data": f"u:billing:{router_id}"})
         rows.append(row2)
-        b_url = self._billing_url_for(router_id) if self.billing_enabled else ""
-        if b_url:
-            rows.append([{"text": "💳 Оплатить / Продлить подписку", "url": b_url}])
-        rows.append(
-            [
-                {"text": "🆘 Написать мастеру", "callback_data": f"u:support:{router_id}"},
-                {"text": "🔄 Обновить", "callback_data": f"u:status:{router_id}"},
-            ]
-        )
+        rows.append([{"text": "🆘 Написать мастеру", "callback_data": f"u:support:{router_id}"}])
         if uid:
             rids = self.storage.get_user_routers(uid)
             if len(rids) > 1:
                 rows.append([{"text": f"🔀 Мои роутеры ({len(rids)})", "callback_data": f"u:switch:{router_id}"}])
             if self.is_admin(uid):
-                rows.append([{"text": "🎛 Открыть панель администратора", "callback_data": "adm:menu:0"}])
+                rows.append([{"text": "🎛 Панель администратора", "callback_data": "adm:menu:0"}])
         return {"inline_keyboard": rows}
 
     def user_back_kb(self, router_id: str, *, include_repair: bool = False, include_billing_url: bool = False) -> dict[str, Any]:
