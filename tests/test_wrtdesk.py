@@ -375,6 +375,14 @@ routers:
                     r_unauth = hc.request("GET", f"{api_base}/api/v1/routers/rb03-pilot/status")
                     self.assertEqual(r_unauth.status, 401)
 
+                    r_pwa = hc.request("GET", f"{api_base}/api/v1/app")
+                    self.assertEqual(r_pwa.status, 200)
+                    self.assertIn("apple-mobile-web-app-capable", r_pwa.text)
+                    r_man = hc.request("GET", f"{api_base}/api/v1/app/manifest.json")
+                    self.assertEqual(r_man.status, 200)
+                    r_ico = hc.request("GET", f"{api_base}/api/v1/app/icon.svg")
+                    self.assertEqual(r_ico.status, 200)
+
                     r_st = hc.request("GET", f"{api_base}/api/v1/routers/native-cudy/status", headers=hdrs)
                     self.assertEqual(r_st.status, 200)
                     self.assertTrue(r_st.json()["router"]["online"])

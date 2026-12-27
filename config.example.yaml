@@ -15,6 +15,7 @@ modules:
 integration:
   bind_host: "127.0.0.1"
   bind_port: 21090
+  public_api_url: ""       # Например: https://desk.example.com (для 1-тап входа iOS / Android)
   allowed_cidrs: ["127.0.0.1/8", "::1/128"]
   outbound_webhook_url: "" # URL вашего продажного бота / n8n для событий WrtDesk
 

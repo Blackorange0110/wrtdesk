@@ -9,6 +9,7 @@ import shlex
 import signal
 import threading
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -283,6 +284,8 @@ class WrtDeskBot:
             rows.append(row5)
         else:
             rows.append([{"text": "🔄 Обновить", "callback_data": "adm:menu:0"}])
+        if self.integration_api_enabled:
+            rows.append([{"text": "📱 Приложение (iOS / Android)", "callback_data": "adm:mobile:0"}])
         if uid and self.storage.get_user_routers(uid):
             first_rid = self.storage.get_user_routers(uid)[0]
             rows.append([{"text": "👤 Режим клиента (мой роутер)", "callback_data": f"u:status:{first_rid}"}])
@@ -899,6 +902,10 @@ class WrtDeskBot:
                 self._start_add_router_step2(chat_id, None, uid, parts[1].strip(), thread_id)
             return True
 
+        if cmd_text.startswith("/mobile"):
+            self._send_mobile_connect(chat_id, None, uid, thread_id)
+            return True
+
         if cmd_text.startswith("/bind"):
             parts = cmd_text.split(None, 1)
             if len(parts) < 2:
@@ -1135,6 +1142,35 @@ class WrtDeskBot:
             self._pending_add_router.pop(uid, None)
             self.tg.answer_cb(cb_id, "Отменено")
             self._send_fleet(chat_id, msg_id, thread_id)
+        elif action == "mobile":
+            self.tg.answer_cb(cb_id)
+            self._send_mobile_connect(chat_id, msg_id, uid, thread_id)
+
+    def _send_mobile_connect(self, chat_id: int, msg_id: int | None, uid: int, thread_id: int | None) -> None:
+        kb = {"inline_keyboard": [[{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
+        if chat_id != uid:
+            self.tg.edit_msg(chat_id, msg_id, "🔒 Из соображений безопасности ссылки подключения к приложению выдаются <b>только в личном чате с ботом</b>. Напишите <code>/mobile</code> боту в личку.", reply_markup=kb, thread_id=thread_id)
+            return
+        int_cfg = self.cfg.raw.get("integration") or {}
+        pub_url = str(int_cfg.get("public_api_url") or "").strip().rstrip("/")
+        tok = self.cfg.integration_api_token
+        if not pub_url or not tok:
+            self.tg.edit_msg(chat_id, msg_id, "⚠️ Для 1-тап входа укажите <code>integration.public_api_url</code> в <code>config.yaml</code> и <code>WRTDESK_INTEGRATION_TOKEN</code> в <code>.env</code>.", reply_markup=kb, thread_id=thread_id)
+            return
+        ios_url = f"{pub_url}/api/v1/app#token={urllib.parse.quote(tok, safe='')}"
+        android_url = f"wrtdesk://connect?url={urllib.parse.quote(pub_url, safe='')}&token={urllib.parse.quote(tok, safe='')}"
+        txt = (
+            f"📱 <b>Мобильное приложение {html.escape(self.cfg.brand_name)}</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"🍏 <b>iPhone / iPad / Mac (Safari PWA):</b>\n"
+            f"Откройте ссылку в Safari, затем нажмите <b>«Поделиться → На экран «Домой»»</b> — появится иконка как у нативного приложения (без App Store и без Tailscale):\n"
+            f"<code>{html.escape(ios_url)}</code>\n\n"
+            f"🤖 <b>Android (WrtDesk APK):</b>\n"
+            f"Нажмите или скопируйте ссылку для автонастройки приложения в 1 тап:\n"
+            f"<code>{html.escape(android_url)}</code>\n\n"
+            f"🔒 <i>Ссылки содержат админ-токен — никому их не пересылайте.</i>"
+        )
+        self.tg.edit_msg(chat_id, msg_id, txt, reply_markup=kb, thread_id=thread_id)
 
     def _start_add_router_prompt(self, chat_id: int, msg_id: int | None, uid: int, thread_id: int | None) -> None:
         self._pending_add_router[uid] = {"stage": "await_id", "ts": time.time()}

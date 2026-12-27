@@ -143,9 +143,38 @@ class IntegrationApiServer:
                 raw = self.rfile.read(min(length, 262144))
                 return json.loads(raw.decode("utf-8"))
 
+            def _send_raw(self, status: int, body: bytes, content_type: str) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
             def do_GET(self) -> None:
                 if self.path == "/api/v1/health":
                     self._send(200, {"ok": True, "service": "wrtdesk-integration-api"})
+                    return
+                if self.path in ("/api/v1/app", "/api/v1/app/"):
+                    if not self._ip_allowed():
+                        self._send(403, {"ok": False, "error": "client IP not allowed"})
+                        return
+                    from .webapp import PWA_HTML
+                    self._send_raw(200, PWA_HTML.encode("utf-8"), "text/html; charset=utf-8")
+                    return
+                if self.path == "/api/v1/app/manifest.json":
+                    if not self._ip_allowed():
+                        self._send(403, {"ok": False, "error": "client IP not allowed"})
+                        return
+                    from .webapp import MANIFEST_JSON
+                    self._send_raw(200, MANIFEST_JSON.encode("utf-8"), "application/manifest+json; charset=utf-8")
+                    return
+                if self.path == "/api/v1/app/icon.svg":
+                    if not self._ip_allowed():
+                        self._send(403, {"ok": False, "error": "client IP not allowed"})
+                        return
+                    from .webapp import APP_ICON_SVG
+                    self._send_raw(200, APP_ICON_SVG.encode("utf-8"), "image/svg+xml; charset=utf-8")
                     return
                 if not self._auth_ok():
                     return

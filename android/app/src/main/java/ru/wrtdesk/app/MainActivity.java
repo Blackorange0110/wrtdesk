@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -51,11 +52,37 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         api = new ApiClient(this);
         buildUi();
+        handleConnectIntent(getIntent());
         if (!api.isConfigured()) {
             showSettingsDialog(true);
         } else {
             refreshFleet();
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (handleConnectIntent(intent)) {
+            refreshFleet();
+        }
+    }
+
+    private boolean handleConnectIntent(Intent intent) {
+        if (intent == null) return false;
+        Uri data = intent.getData();
+        if (data == null || !"wrtdesk".equalsIgnoreCase(data.getScheme()) || !"connect".equalsIgnoreCase(data.getHost())) {
+            return false;
+        }
+        String url = data.getQueryParameter("url");
+        String tok = data.getQueryParameter("token");
+        if (url != null && !url.trim().isEmpty() && tok != null && !tok.trim().isEmpty()) {
+            api.saveConfig(url.trim(), tok.trim());
+            Toast.makeText(this, "✅ Подключение WrtDesk сохранено", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        return false;
     }
 
     @Override
