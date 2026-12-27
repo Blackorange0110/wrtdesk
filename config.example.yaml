@@ -1,0 +1,84 @@
+# Конфигурация WrtDesk (без секретов — все токены и пароли хранятся в .env)
+brand:
+  name: "WrtDesk"
+  support_handle: "@your_support"
+  billing_url: ""          # Например: https://t.me/your_billing_bot (если пусто — кнопка оплаты скрыта)
+
+telegram:
+  admin_ids: []            # Список числовых Telegram ID администраторов: [123456789]
+  admin_group_id: 0        # Опционально; также можно привязать командой /init в супергруппе с темами
+  bind_ttl_days: 7
+  repair_cooldown_sec: 300
+  broadcast_delay_ms: 50   # Задержка между сообщениями при рассылке (защита от rate-limit)
+
+timezone: "UTC+3"          # Смещение формата UTC+3 / UTC-5 / UTC+0
+scheduler:
+  monitor_interval_sec: 300
+  offline_min_age_sec: 1200    # Алерт, если роутер оффлайн от 20 мин...
+  offline_max_age_sec: 86400   # ...до 24 часов (игнорируем давно выключенные)
+  daily_expiry_check_hour: 11  # Час ежедневной проверки подписок в указанной таймзоне
+  expiry_warn_days: 14         # Показывать в /expiring, если осталось <= N дней
+  expiry_notify_days: [3, 1]   # Авто-напоминания владельцу за N дней
+
+inventory:
+  mode: "composite"        # hub_api | hub_db | yaml | composite
+  hub_api:
+    enabled: true
+    base_url: "http://127.0.0.1:8080"
+    timeout_sec: 15
+  hub_db:
+    enabled: false
+    path: "/var/lib/owrt-remote/hub.db"
+    online_ttl_sec: 300
+  yaml:
+    enabled: true
+    path: "/app/config/routers.yaml"
+
+ssh:
+  default_user: "root"
+  default_host: "127.0.0.1"
+  default_key: "/app/keys/router_ed25519"
+  connect_timeout_sec: 6
+  command_timeout_sec: 20
+  strict_host_key_checking: "accept-new"
+  use_hub_api_actions: true    # Если роутер из hub_api, выполнять диагностики/починки через Hub API
+
+diagnostics:
+  enabled_actions:
+    - podkop
+    - split5g
+    - tailscale
+    - dns
+  wifi_deauth_threshold: 15
+  endpoints:
+    - name: "YouTube"
+      url: "https://www.youtube.com/"
+    - name: "Instagram"
+      url: "https://www.instagram.com/"
+    - name: "ChatGPT"
+      url: "https://chatgpt.com/cdn-cgi/trace"
+
+subscriptions:
+  default_provider: "http_header"   # http_header | 3xui | remnawave
+  http_header:
+    enabled: true
+    url_template: ""                # Например: https://sub.example.com/u/{sub_ref} (или полный URL в sub_ref)
+    user_agent: "v2rayN/7.0"
+    timeout_sec: 6
+  panel_3xui:
+    enabled: false
+    base_url: ""                    # Например: http://127.0.0.1:2053
+    web_base_path: ""               # Например: /panel (если есть кастомный префикс)
+    api_variant: "v3"               # v3 (MHSanaei v3.x+) | legacy_inbounds (v2.x)
+    timeout_sec: 8
+    verify_tls: true
+  remnawave:
+    enabled: false
+    base_url: ""                    # Например: https://panel.example.com
+    timeout_sec: 8
+    verify_tls: true
+
+# Опциональный список узлов для команды /servers (если пуст — кнопка скрыта)
+servers: []
+#  - label: "Node EU-1"
+#    url: "https://eu1.example.com/"

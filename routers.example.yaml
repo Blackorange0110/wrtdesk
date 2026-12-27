@@ -1,0 +1,12 @@
+# Пример списка роутеров для режима без OWRT Hub (inventory.mode: yaml или composite)
+routers:
+  - id: "demo-router-1"
+    name: "Офис — Cudy TR3000"
+    host: "100.64.0.35"
+    port: 22
+    user: "root"
+    ssh_key: "/app/keys/router_ed25519"
+    sub_provider: "http_header"       # http_header | 3xui | remnawave
+    sub_ref: "https://example.com/sub/demo1"
+    client_name: "Иван Петров"
+    tags: ["office"]
