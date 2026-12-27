@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from . import __version__
 from .config import AppConfig, is_valid_router_id
 from .diagnostics import DiagnosticEngine, format_diag_report
 from .http_client import HttpClient
@@ -136,7 +137,7 @@ class WrtDeskBot:
                 {"command": "bind", "description": "🔗 Ссылка привязки"},
                 {"command": "owners", "description": "👥 Привязанные клиенты"},
                 {"command": "broadcast", "description": "📢 Рассылка клиентам"},
-                {"command": "license", "description": "🔑 Статус лицензии"},
+                {"command": "modules", "description": "⚙️ Активные модули"},
                 {"command": "start", "description": "🏠 Главное меню"},
             ]
         )
@@ -263,7 +264,7 @@ class WrtDeskBot:
         else:
             row3.append({"text": "✨ Обновить меню", "callback_data": "adm:refresh:0"})
         row4 = [
-            {"text": "🔑 Лицензия", "callback_data": "adm:license:0"},
+            {"text": "⚙️ Модули", "callback_data": "adm:modules:0"},
             {"text": "🔄 Обновить", "callback_data": "adm:menu:0"},
         ]
         rows = [row1, row2, row3, row4]
@@ -321,10 +322,10 @@ class WrtDeskBot:
             f"📡 <b>Парк:</b> 🟢 {on} онлайн  ·  🔴 {off} оффлайн",
             f"👥 <b>Привязано клиентов:</b> {len(owners)}",
             f"💬 <b>Группа тикетов:</b> {grp_ok}",
-            f"🔑 <b>Тариф:</b> <code>{self.lic.tier.upper()}</code> (лимит: {self.lic.max_routers})",
+            f"📦 <b>Версия:</b> <code>WrtDesk v{__version__} · MIT</code>",
         ]
         if self.inventory.last_truncated:
-            lines.append(f"⚠️ Скрыто сверх лимита тарифа: {self.inventory.last_truncated}")
+            lines.append(f"⚠️ Скрыто сверх лимита: {self.inventory.last_truncated}")
         if self.lic.updates_expired:
             lines.append("⚠️ <i>Срок обновлений лицензии истёк (работает perpetual fallback).</i>")
         lines.append("\nВыберите раздел ниже:")
@@ -445,16 +446,28 @@ class WrtDeskBot:
             lines.append(f"• Последнее обновление: <code>{html.escape(info.last_sub_request[:60])}</code>")
         return "\n".join(lines)
 
-    def format_license(self) -> str:
-        return (
-            f"🔑 <b>Лицензия {html.escape(self.cfg.brand_name)}</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"• Тариф: <b><code>{self.lic.tier.upper()}</code></b>\n"
-            f"• Лимит роутеров: <b>{self.lic.max_routers}</b>\n"
-            f"• Доступные модули: <code>{', '.join(sorted(self.lic.features))}</code>\n"
-            f"• Обновления до: <code>{self.lic.updates_until or '—'}</code>\n"
-            f"• Статус: <code>{html.escape(self.lic.reason)}</code>"
-        )
+    def format_modules(self) -> str:
+        inv_names = [p.name for p in self.inventory.providers] or ["—"]
+        sub_names = sorted(self.subs.providers.keys()) or ["—"]
+        mods = [
+            ("Wi-Fi 5G Split", "split5g" in self.diag.enabled_actions),
+            ("DNS Repair", "dns" in self.diag.enabled_actions),
+            ("Podkop", "podkop" in self.diag.enabled_actions),
+            ("Tailscale", "tailscale" in self.diag.enabled_actions),
+            ("Подписки (billing)", self.billing_enabled),
+            ("Integration REST API", self.integration_api_enabled),
+            ("Outbound Webhooks", self.webhooks.enabled),
+        ]
+        lines = [
+            f"⚙️ <b>Модули {html.escape(self.cfg.brand_name)}</b> (<code>v{__version__} · MIT</code>)",
+            "━━━━━━━━━━━━━━━━━━━━",
+            f"• Инвентарь: <code>{', '.join(inv_names)}</code>",
+            f"• Подписки: <code>{', '.join(sub_names)}</code>",
+            "",
+        ]
+        for label, on in mods:
+            lines.append(f"{'🟢' if on else '⚪️'} {label}")
+        return "\n".join(lines)
 
     def check_all_servers(self) -> str:
         servers = self.cfg.raw.get("servers") or []
@@ -716,9 +729,9 @@ class WrtDeskBot:
             self.tg.send_msg(chat_id, dash, reply_markup=self.admin_main_kb(online_cnt=on, total_cnt=tot, uid=uid), thread_id=thread_id)
             return True
 
-        if cmd_text.startswith("/license"):
+        if cmd_text.startswith(("/modules", "/license")):
             kb = {"inline_keyboard": [[{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
-            self.tg.send_msg(chat_id, self.format_license(), reply_markup=kb, thread_id=thread_id)
+            self.tg.send_msg(chat_id, self.format_modules(), reply_markup=kb, thread_id=thread_id)
             return True
 
         if cmd_text.startswith("/servers"):
@@ -954,10 +967,10 @@ class WrtDeskBot:
         elif action == "router":
             self.tg.answer_cb(cb_id)
             self.tg.edit_msg(chat_id, msg_id, self.format_admin_router_card(rid), reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
-        elif action == "license":
+        elif action in ("modules", "license"):
             self.tg.answer_cb(cb_id)
             kb = {"inline_keyboard": [[{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
-            self.tg.edit_msg(chat_id, msg_id, self.format_license(), reply_markup=kb, thread_id=thread_id)
+            self.tg.edit_msg(chat_id, msg_id, self.format_modules(), reply_markup=kb, thread_id=thread_id)
         elif action == "servers":
             self.tg.answer_cb(cb_id, "Проверяю серверы...")
             kb = {"inline_keyboard": [[{"text": "🔄 Повторить", "callback_data": "adm:servers:0"}, {"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
