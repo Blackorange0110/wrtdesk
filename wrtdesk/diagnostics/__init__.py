@@ -221,8 +221,8 @@ class DiagnosticEngine:
         if not SAFE_DOMAIN_RE.match(dom):
             return False, "Некорректный домен. Пример: youtube.com или sber.ru"
         script = (
-            f"ip=$(nslookup -type=A '{dom}' 127.0.0.1 2>/dev/null | awk '/^Address:/ && $2!=\"127.0.0.1\"{{print $2; exit}}'); "
-            f"if [ -z \"$ip\" ]; then ip=$(nslookup '{dom}' 127.0.0.1 2>/dev/null | awk '/Address/ && !/127\\.0\\.0\\.1/ && !/#53/{{print $NF; exit}}'); fi; "
+            f"ip=$(nslookup -type=A '{dom}' 127.0.0.1 2>/dev/null | awk '/^Address:/ && $2 !~ /^127\\.0\\.0\\.1/ && $2 !~ /:53$/{{print $2; exit}}'); "
+            f"if [ -z \"$ip\" ]; then ip=$(nslookup '{dom}' 127.0.0.1 2>/dev/null | awk '/Address/ && !/127\\.0\\.0\\.1/ && !/#53/ && !/:53/{{print $NF; exit}}'); fi; "
             f"http=$(curl -s --max-time 6 -o /dev/null -w '%{{http_code}}/%{{time_total}}s' 'https://{dom}/' 2>/dev/null || echo '000/0s'); "
             f"echo \"IP=$ip\"; echo \"HTTP=$http\""
         )
@@ -257,7 +257,7 @@ class DiagnosticEngine:
             "else eng='None'; ver='—'; core='—'; fi; "
             "fip=$(nslookup -type=A youtube.com 127.0.0.1 2>/dev/null | awk '/Address/ && /198\\.1[89]\\./{print $NF; exit}'); "
             "nft_t=$(nft list tables 2>/dev/null | awk '{print $3}' | tr '\\n' ', ' | sed 's/, $//'); "
-            "ram=$(free -m 2>/dev/null | awk '/Mem:/{printf \"%s/%s MB\", $3, $2}'); "
+            "ram=$(free 2>/dev/null | awk '/Mem:/{printf \"%d/%d MB\", $3/1024, $2/1024}'); "
             "ov=$(df -h /overlay 2>/dev/null | awk 'NR==2{print $5}'); "
             "echo \"ENG=$eng ($ver)\"; echo \"CORE=$core\"; echo \"FAKEIP=${fip:-no}\"; echo \"NFT=$nft_t\"; echo \"RAM=$ram | Overlay $ov\""
         )
