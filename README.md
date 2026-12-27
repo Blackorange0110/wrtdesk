@@ -13,6 +13,11 @@ Zero mandatory Python dependencies (stdlib + optional `PyYAML`), zero third-part
 - **Built-in Apple iOS / iPadOS / macOS PWA (`/api/v1/app`):** full-screen dark-mode web app with Safari **Add to Home Screen** support and 1-tap `#token=` onboarding (no App Store required).
 - **Universal Shop-Bot Integration:** REST API (`/api/v1/*`) + HMAC-SHA256 outbound webhooks for Remnashop, Bedolaga, custom bots, or n8n. See [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
+## Documentation
+
+- 📘 **Полное руководство (RU):** [docs/MANUAL.md](docs/MANUAL.md) — установка, `/addrouter`, админка, клиентское меню, Apple PWA, Android Release APK и FAQ.
+- 🔌 **API & Webhooks (EN):** [docs/INTEGRATION.md](docs/INTEGRATION.md) — REST API, Remnashop/Bedolaga/n8n recipes, HMAC-SHA256 verification.
+
 ## Quick Start
 
 ### 1. Initialize configuration
