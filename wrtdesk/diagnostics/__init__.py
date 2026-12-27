@@ -174,8 +174,7 @@ class DiagnosticEngine:
         script = (
             "cp /etc/init.d/tailscale /etc/init.d/tailscale.bak-wrtdesk-$(date +%Y%m%d%H%M) && "
             "sed -i '/--tun=userspace-networking/d; /--socks5-server=127.0.0.1:1055/d' /etc/init.d/tailscale && "
-            "uci set tailscale.settings.fw_mode='nftables' && uci commit tailscale && "
-            "/etc/init.d/tailscale restart && sleep 5 && "
+            "/etc/init.d/tailscale restart </dev/null >/dev/null 2>&1 && sleep 5 && "
             "tailscale set --accept-dns=false --accept-routes=false || true; "
             "ip -4 addr show tailscale0 2>/dev/null | awk '/inet/{print $2}'"
         )
