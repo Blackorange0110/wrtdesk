@@ -1,36 +1,50 @@
-# WrtDesk — Self-Hosted OpenWrt Support & Monitoring Bot
+# WrtDesk
 
-Полностью автономный Open-Source (MIT) Telegram-бот для мониторинга, диагностики и техподдержки парков маршрутизаторов **OpenWrt**.  
-Написан на чистом Python 3 (0 обязательных внешних зависимостей — только опциональный `PyYAML`) и поставляется с лёгким `ash`-агентом для OpenWrt.
+**Self-hosted Open-Source (MIT) Telegram support bot, OpenWrt fleet monitor, REST API, native Android app & Apple iOS/macOS PWA.**
 
-## Возможности
-- **Удобный интерфейс в одном окне**: живой дашборд администратора, карточка роутера, клиентское меню без техжаргона, переключатель нескольких роутеров, раздельные команды в Telegram-меню, команда `/whoami` для быстрого получения `Telegram ID`.
-- **Автономный инвентарь**:
-  - встроенный `AgentInventory` + лёгкий OpenWrt-агент [`agent/wrtdesk-agent.sh`](agent/wrtdesk-agent.sh) (чистый `ash`, без Python и сторонних пакетов);
-  - статический список `routers.yaml` (или `routers.json`) для роутеров по Tailscale / WireGuard / SSH.
-- **Тикет-система на базе тем Telegram**: автоматическая тема под каждый роутер в супергруппе (`/init`), двусторонняя переписка, авто-тикет при неудачной самопочинке, одноразовые `/bind`-ссылки (SHA-256, TTL), `/owners`, `/unbind`, `/broadcast` с предпросмотром и защитой от `429 RetryAfter`.
-- **Модульная архитектура (`modules:`)**: управление роутерами полностью отделено от биллинга и маршрутизации (`wifi_split5g`, `dns_repair`, опционально `routing_podkop`, `routing_tailscale`, `billing`, `integration_api`).
-- **Интеграция с любым существующим продажным ботом / CRM**:
-  - Входящий REST API (`/api/v1/bind-link`, `/owners/bind`, `/owners/unbind`, `/subscriptions/sync`, `/routers/{id}/status`, `/notify`).
-  - Исходящие HMAC-SHA256 вебхуки (`owner.bound`, `owner.unbound`, `subscription.expiring`).
-  - Поддержка `Subscription-Userinfo` (HEAD + GET Range fallback), **3x-ui** и **Remnawave**.
+Zero mandatory Python dependencies (stdlib + optional `PyYAML`), zero third-party hub dependencies.
 
-## Быстрый старт (Docker)
+## Features
+
+- **Safe client self-service (Telegram):** clean `2+2+1` menu — check internet, 1-click soft VPN/DNS restart (with cooldown & auto-ticket escalation), view Wi-Fi SSIDs, check subscription, contact support. Zero destructive operations exposed to clients.
+- **Productive admin panel (Telegram):** live fleet dashboard, health summary, filters (`All / Online / Offline / Issues`), mesh-satellite aware alerting, router card (diagnostics, logs & RAM, Podkop/DNS restart, 5G split, 2-step reboot), audit log, broadcasts, forum-topic ticket group (`/init`).
+- **Secure 2-step router onboarding (`/addrouter`):** automatic port allocation (`20101..20999`), one-line OpenWrt `ash` agent installer (`procd` + `/etc/sysupgrade.conf`), per-router unique `ed25519` key written with strict `restrict,port-forwarding,permitlisten="127.0.0.1:<port>",permitopen="127.0.0.1:<api_port>",command="/bin/false"`.
+- **Native Android App (`android/`, `ru.wrtdesk.app`):** pure Android SDK, 0 external libraries, ~30 KB signed Release APK, 1-tap `wrtdesk://connect` onboarding.
+- **Built-in Apple iOS / iPadOS / macOS PWA (`/api/v1/app`):** full-screen dark-mode web app with Safari **Add to Home Screen** support and 1-tap `#token=` onboarding (no App Store required).
+- **Universal Shop-Bot Integration:** REST API (`/api/v1/*`) + HMAC-SHA256 outbound webhooks for Remnashop, Bedolaga, custom bots, or n8n. See [docs/INTEGRATION.md](docs/INTEGRATION.md).
+
+## Quick Start
+
+### 1. Initialize configuration
+
 ```bash
-git clone https://github.com/Blackorange0110/wrtdesk.git /opt/wrtdesk
-cd /opt/wrtdesk
-bash scripts/install.sh
-```
-1. Пропишите `BOT_TOKEN` в `.env` (и при необходимости `WRTDESK_AGENT_TOKEN` / `WRTDESK_INTEGRATION_TOKEN`).
-2. Добавьте ваш `Telegram ID` в `config/config.yaml → telegram.admin_ids` (узнать ID можно командой `/whoami` в самом боте).
-3. Проверьте конфигурацию и запустите:
-```bash
-docker compose run --rm wrtdesk-bot doctor
-docker compose up -d
+python3 -m wrtdesk.cli init --dir .
 ```
 
-> **Для VPS в РФ**: сборка с зеркалом Docker Hub:
-> `docker compose build --build-arg BASE_IMAGE=dockerhub.timeweb.cloud/library/python:3.12-slim`
+Fill `.env` (`BOT_TOKEN`, `WRTDESK_AGENT_TOKEN`, `WRTDESK_INTEGRATION_TOKEN`) and `config/config.yaml`.
 
-## Лицензия
-[MIT License](LICENSE)
+### 2. Verify setup
+
+```bash
+python3 -m wrtdesk.cli --config config/config.yaml --env .env --data-dir data doctor
+```
+
+### 3. Run (systemd or Docker)
+
+```bash
+# Direct / systemd
+python3 -m wrtdesk.cli --config config/config.yaml --env .env --data-dir data run
+
+# Docker Compose
+docker compose up -d --build
+```
+
+## Running Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
