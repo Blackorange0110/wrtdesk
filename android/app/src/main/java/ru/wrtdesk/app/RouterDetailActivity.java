@@ -53,7 +53,12 @@ public class RouterDetailActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(UiKit.BG_DARK);
-        root.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14));
+        final int pad = UiKit.dp(this, 14);
+        root.setPadding(pad, pad, pad, pad);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(pad, pad + insets.getSystemWindowInsetTop(), pad, pad + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
 
         // Top bar
         LinearLayout top = new LinearLayout(this);

@@ -70,7 +70,16 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(UiKit.BG_DARK);
-        root.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 10));
+        final int padH = UiKit.dp(this, 14);
+        final int padTop = UiKit.dp(this, 14);
+        final int padBot = UiKit.dp(this, 12);
+        root.setPadding(padH, padTop, padH, padBot);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int topInset = insets.getSystemWindowInsetTop();
+            int botInset = insets.getSystemWindowInsetBottom();
+            v.setPadding(padH, padTop + topInset, padH, padBot + botInset);
+            return insets;
+        });
 
         // Top bar
         LinearLayout top = new LinearLayout(this);
@@ -195,8 +204,8 @@ public class MainActivity extends Activity {
         String[][] defs = {
                 {"all", "Все"},
                 {"on", "🟢 Онлайн"},
-                {"off", "🔴 Оффлайн"},
-                {"prob", "⚠️ Проблемы"}
+                {"off", "🔴 Офф"},
+                {"prob", "⚠️ Сбои"}
         };
         for (int i = 0; i < defs.length; i++) {
             final String key = defs[i][0];
@@ -204,6 +213,9 @@ public class MainActivity extends Activity {
             int bg = active ? Color.parseColor("#1D3557") : UiKit.CARD_BG;
             int fg = active ? UiKit.ACCENT_BLUE : UiKit.TEXT_SECONDARY;
             TextView chip = UiKit.pillButton(this, defs[i][1], bg, fg);
+            chip.setSingleLine(true);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            chip.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 8), UiKit.dp(this, 6), UiKit.dp(this, 8));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i < defs.length - 1) lp.rightMargin = UiKit.dp(this, 6);
             chip.setLayoutParams(lp);
