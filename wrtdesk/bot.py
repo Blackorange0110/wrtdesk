@@ -213,7 +213,11 @@ class WrtDeskBot:
             [
                 {"text": "🛠 Автопочинка", "callback_data": f"fix:auto:{router_id}"},
                 {"text": "🔍 Диагностика", "callback_data": f"fix:diag:{router_id}"},
-            ]
+            ],
+            [
+                {"text": "📋 Логи и RAM", "callback_data": f"fix:logs:{router_id}"},
+                {"text": "⚠️ Перезагрузка", "callback_data": f"fix:reboot_ask:{router_id}"},
+            ],
         ]
         row2: list[dict[str, Any]] = []
         if "podkop" in self.diag.enabled_actions:
@@ -229,15 +233,18 @@ class WrtDeskBot:
             row3.append({"text": "🌐 Tailscale", "callback_data": f"fix:ts:{router_id}"})
         if row3:
             rows.append(row3)
+        row4 = [{"text": "🔗 Ссылка привязки", "callback_data": f"adm:genbind:{router_id}"}]
+        if self.billing_enabled:
+            row4.append({"text": "⏳ Подписка", "callback_data": f"adm:rsub:{router_id}"})
+        else:
+            row4.append({"text": "🔄 Обновить", "callback_data": f"adm:router:{router_id}"})
+        rows.append(row4)
+        owners = self.storage.get_router_owners(router_id)
+        if owners:
+            rows.append([{"text": f"🚫 Отвязать владельца ({len(owners)})", "callback_data": f"unbind:{router_id}:{owners[0]}"}])
         rows.append(
             [
-                {"text": "🔗 Ссылка привязки", "callback_data": f"adm:genbind:{router_id}"},
-                {"text": "🔄 Обновить", "callback_data": f"adm:router:{router_id}"},
-            ]
-        )
-        rows.append(
-            [
-                {"text": "⬅️ К парку", "callback_data": "adm:fleet:0"},
+                {"text": "⬅️ К парку", "callback_data": "adm:fleet:all"},
                 {"text": "🎛 В панель", "callback_data": "adm:menu:0"},
             ]
         )
@@ -248,36 +255,66 @@ class WrtDeskBot:
 
     def admin_main_kb(self, *, online_cnt: int = 0, total_cnt: int = 0, uid: int = 0) -> dict[str, Any]:
         fleet_label = f"📡 Парк ({online_cnt}/{total_cnt})" if total_cnt else "📡 Парк роутеров"
-        row1 = [{"text": fleet_label, "callback_data": "adm:fleet:0"}]
+        row1 = [
+            {"text": fleet_label, "callback_data": "adm:fleet:all"},
+            {"text": "🩺 Сводка здоровья", "callback_data": "adm:health:0"},
+        ]
+        row2 = [{"text": "🔗 Привязать клиента", "callback_data": "adm:bindmenu:0"}, {"text": "👥 Клиенты", "callback_data": "adm:owners:0"}]
+        row3: list[dict[str, Any]] = []
         if self.billing_enabled:
-            row1.append({"text": "⏳ Подписки", "callback_data": "adm:expiring:0"})
-        else:
-            row1.append({"text": "👥 Клиенты", "callback_data": "adm:owners:0"})
-        row2 = [{"text": "🔗 Привязать клиента", "callback_data": "adm:bindmenu:0"}]
-        if self.billing_enabled:
-            row2.append({"text": "👥 Клиенты", "callback_data": "adm:owners:0"})
-        else:
-            row2.append({"text": "📢 Рассылка", "callback_data": "adm:bchelp:0"})
-        row3 = [{"text": "📢 Рассылка", "callback_data": "adm:bchelp:0"}]
-        if self.cfg.raw.get("servers"):
-            row3.append({"text": "🌐 Серверы", "callback_data": "adm:servers:0"})
-        else:
-            row3.append({"text": "✨ Обновить меню", "callback_data": "adm:refresh:0"})
+            row3.append({"text": "⏳ Подписки", "callback_data": "adm:expiring:0"})
+        row3.append({"text": "📢 Рассылка", "callback_data": "adm:bchelp:0"})
+        if not self.billing_enabled:
+            row3.append({"text": "📜 Журнал", "callback_data": "adm:audit:0"})
         row4 = [
+            {"text": "📜 Журнал" if self.billing_enabled else "⚙️ Модули", "callback_data": "adm:audit:0" if self.billing_enabled else "adm:modules:0"},
+            {"text": "🌐 Серверы", "callback_data": "adm:servers:0"} if self.cfg.raw.get("servers") else {"text": "✨ Обновить меню", "callback_data": "adm:refresh:0"},
+        ]
+        row5 = [
             {"text": "⚙️ Модули", "callback_data": "adm:modules:0"},
             {"text": "🔄 Обновить", "callback_data": "adm:menu:0"},
         ]
         rows = [row1, row2, row3, row4]
+        if self.billing_enabled:
+            rows.append(row5)
+        else:
+            rows.append([{"text": "🔄 Обновить", "callback_data": "adm:menu:0"}])
         if uid and self.storage.get_user_routers(uid):
             first_rid = self.storage.get_user_routers(uid)[0]
             rows.append([{"text": "👤 Режим клиента (мой роутер)", "callback_data": f"u:status:{first_rid}"}])
         return {"inline_keyboard": rows}
 
-    def build_fleet_kb(self, routers: dict[str, RouterRecord]) -> dict[str, Any]:
-        ordered = sorted(routers.values(), key=lambda x: (not x.online, x.id))
-        rows, row = [], []
-        for r in ordered:
-            ico = "🟢" if r.online else "🔴"
+    def _is_problem_router(self, r: RouterRecord) -> bool:
+        if not r.online:
+            return True
+        if "podkop" in self.diag.enabled_actions and r.podkop and not r.podkop.get("singbox_up"):
+            return True
+        ov = r.health.get("overlay_pct") if r.health else None
+        if isinstance(ov, (int, float)) and ov >= 80:
+            return True
+        return False
+
+    def build_fleet_kb(self, routers: dict[str, RouterRecord], *, filt: str = "all") -> dict[str, Any]:
+        flt = filt if filt in ("all", "on", "off", "prob") else "all"
+        items = list(routers.values())
+        if flt == "on":
+            items = [r for r in items if r.online]
+        elif flt == "off":
+            items = [r for r in items if not r.online]
+        elif flt == "prob":
+            items = [r for r in items if self._is_problem_router(r)]
+
+        ordered = sorted(items, key=lambda x: (not self._is_problem_router(x), not x.online, x.id))
+        filter_row = [
+            {"text": ("• Все" if flt == "all" else "Все"), "callback_data": "adm:fleet:all"},
+            {"text": ("• 🟢" if flt == "on" else "🟢"), "callback_data": "adm:fleet:on"},
+            {"text": ("• 🔴" if flt == "off" else "🔴"), "callback_data": "adm:fleet:off"},
+            {"text": ("• ⚠️" if flt == "prob" else "⚠️"), "callback_data": "adm:fleet:prob"},
+        ]
+        rows: list[list[dict[str, Any]]] = [filter_row]
+        row = []
+        for r in ordered[:30]:
+            ico = "🔴" if not r.online else ("⚠️" if self._is_problem_router(r) else "🟢")
             label = r.name if r.name and r.name != r.id else r.id
             row.append({"text": f"{ico} {_short_label(label, 18)}", "callback_data": f"adm:router:{r.id}"})
             if len(row) == 2:
@@ -287,8 +324,9 @@ class WrtDeskBot:
             rows.append(row)
         rows.append(
             [
-                {"text": "🔄 Обновить", "callback_data": "adm:fleet:0"},
-                {"text": "⬅️ В панель", "callback_data": "adm:menu:0"},
+                {"text": "🩺 Сводка", "callback_data": "adm:health:0"},
+                {"text": "🔄 Обновить", "callback_data": f"adm:fleet:{flt}"},
+                {"text": "⬅️ Панель", "callback_data": "adm:menu:0"},
             ]
         )
         return {"inline_keyboard": rows}
@@ -314,6 +352,7 @@ class WrtDeskBot:
         routers = self.inventory.list_routers()
         on = sum(1 for r in routers.values() if r.online)
         off = len(routers) - on
+        probs = [r for r in routers.values() if self._is_problem_router(r)]
         owners = self.storage.list_all_owners()
         grp_ok = "✅ привязана" if self.get_admin_group_id() else "⚠️ не задана (/init в группе)"
         lines = [
@@ -324,12 +363,49 @@ class WrtDeskBot:
             f"💬 <b>Группа тикетов:</b> {grp_ok}",
             f"📦 <b>Версия:</b> <code>WrtDesk v{__version__} · MIT</code>",
         ]
+        if probs:
+            plist = ", ".join(f"<code>{html.escape(r.id)}</code>" for r in probs[:5])
+            lines.append(f"⚠️ <b>Требуют внимания ({len(probs)}):</b> {plist}")
+        else:
+            lines.append("✅ <b>Все системы в норме</b>")
         if self.inventory.last_truncated:
             lines.append(f"⚠️ Скрыто сверх лимита: {self.inventory.last_truncated}")
-        if self.lic.updates_expired:
-            lines.append("⚠️ <i>Срок обновлений лицензии истёк (работает perpetual fallback).</i>")
         lines.append("\nВыберите раздел ниже:")
         return "\n".join(lines), on, len(routers)
+
+    def format_health_summary(self) -> str:
+        routers = self.inventory.list_routers()
+        if not routers:
+            return "🩺 <b>Сводка здоровья</b>\n\nВ инвентаре пока нет роутеров."
+        owners_map: dict[str, int] = {}
+        for rid_o, _, _ in self.storage.list_all_owners():
+            owners_map[rid_o] = owners_map.get(rid_o, 0) + 1
+        lines = [f"🩺 <b>Сводка здоровья парка ({len(routers)})</b>", "━━━━━━━━━━━━━━━━━━━━"]
+        for r in sorted(routers.values(), key=lambda x: (not self._is_problem_router(x), not x.online, x.id)):
+            ico = "🔴" if not r.online else ("⚠️" if self._is_problem_router(r) else "🟢")
+            parts = [f"{ico} <b>{html.escape(r.name)}</b>"]
+            if r.temp and str(r.temp) != "—":
+                parts.append(f"🌡{html.escape(str(r.temp))}")
+            ov = r.health.get("overlay_pct") if r.health else None
+            if ov is not None:
+                parts.append(f"💾{ov}%")
+            if r.podkop:
+                parts.append("Podkop:" + ("✅" if r.podkop.get("singbox_up") else "❌"))
+            if owners_map.get(r.id):
+                parts.append(f"👤{owners_map[r.id]}")
+            lines.append(" · ".join(parts))
+        return "\n".join(lines)
+
+    def format_audit_log(self) -> str:
+        rows = self.storage.list_recent_audit(12)
+        if not rows:
+            return "📜 <b>Журнал действий</b>\n\nПока не зафиксировано ни одного действия."
+        lines = ["📜 <b>Журнал действий (последние 12)</b>", "━━━━━━━━━━━━━━━━━━━━"]
+        for ts, actor_id, rid, act, ok, _ in rows:
+            t_str = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(self.cfg.tz).strftime("%d.%m %H:%M")
+            who = "админ" if self.is_admin(actor_id) else f"id:{actor_id}"
+            lines.append(f"{'✅' if ok else '❌'} <code>{t_str}</code> · <code>{html.escape(rid)}</code> · <b>{html.escape(act)}</b> ({who})")
+        return "\n".join(lines)
 
     def format_admin_router_card(self, router_id: str) -> str:
         r = self.inventory.get_router(router_id)
@@ -719,9 +795,12 @@ class WrtDeskBot:
             self.tg.send_msg(grp, admin_txt, reply_markup=self.admin_router_kb(rid), thread_id=tid)
 
     def _handle_admin_command(self, chat_id: int, chat_type: str, uid: int, cmd_text: str, thread_id: int | None) -> bool:
-        if cmd_text.startswith("/init") and chat_type in ("group", "supergroup"):
-            self.storage.set_setting("admin_group_id", str(chat_id))
-            self.tg.send_msg(chat_id, f"✅ Эта группа (<code>{chat_id}</code>) привязана как админ-группа тикетов.", thread_id=thread_id)
+        if cmd_text.startswith("/init"):
+            if chat_type in ("group", "supergroup"):
+                self.storage.set_setting("admin_group_id", str(chat_id))
+                self.tg.send_msg(chat_id, f"✅ Эта группа (<code>{chat_id}</code>) привязана как админ-группа тикетов.", thread_id=thread_id)
+            else:
+                self.tg.send_msg(chat_id, "ℹ️ Команду <code>/init</code> нужно отправить <b>внутри админ-группы</b> (где включены темы и бот добавлен администратором).")
             return True
 
         if cmd_text.startswith(("/admin", "/menu")) or (cmd_text.startswith("/start") and chat_type in ("group", "supergroup")):
@@ -821,18 +900,17 @@ class WrtDeskBot:
 
         return False
 
-    def _send_fleet(self, chat_id: int, msg_id: int | None, thread_id: int | None) -> None:
+    def _send_fleet(self, chat_id: int, msg_id: int | None, thread_id: int | None, *, filt: str = "all") -> None:
         routers = self.inventory.list_routers()
         on = sum(1 for r in routers.values() if r.online)
         off = len(routers) - on
+        prob = sum(1 for r in routers.values() if self._is_problem_router(r))
         lines = [
-            f"📡 <b>Парк роутеров</b> — 🟢 {on} онлайн · 🔴 {off} оффлайн",
+            f"📡 <b>Парк роутеров</b> — 🟢 {on} · 🔴 {off} · ⚠️ {prob}",
             "━━━━━━━━━━━━━━━━━━━━",
-            "Нажмите на роутер, чтобы открыть карточку и управление:",
+            "Фильтры сверху, нажатие открывает карточку роутера:",
         ]
-        if self.inventory.last_truncated:
-            lines.append(f"⚠️ Скрыто по лимиту тарифа <code>{self.lic.tier}</code>: {self.inventory.last_truncated}")
-        self.tg.edit_msg(chat_id, msg_id, "\n".join(lines), reply_markup=self.build_fleet_kb(routers), thread_id=thread_id)
+        self.tg.edit_msg(chat_id, msg_id, "\n".join(lines), reply_markup=self.build_fleet_kb(routers, filt=filt), thread_id=thread_id)
 
     def _send_owners(self, chat_id: int, msg_id: int | None, thread_id: int | None) -> None:
         rows = self.storage.list_all_owners()
@@ -963,7 +1041,19 @@ class WrtDeskBot:
             self.tg.edit_msg(chat_id, msg_id, dash, reply_markup=self.admin_main_kb(online_cnt=on, total_cnt=tot, uid=uid), thread_id=thread_id)
         elif action == "fleet":
             self.tg.answer_cb(cb_id)
-            self._send_fleet(chat_id, msg_id, thread_id)
+            self._send_fleet(chat_id, msg_id, thread_id, filt=rid if rid in ("all", "on", "off", "prob") else "all")
+        elif action == "health":
+            self.tg.answer_cb(cb_id)
+            kb = {"inline_keyboard": [[{"text": "📡 К парку", "callback_data": "adm:fleet:all"}, {"text": "🔄 Обновить", "callback_data": "adm:health:0"}], [{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
+            self.tg.edit_msg(chat_id, msg_id, self.format_health_summary(), reply_markup=kb, thread_id=thread_id)
+        elif action == "audit":
+            self.tg.answer_cb(cb_id)
+            kb = {"inline_keyboard": [[{"text": "🔄 Обновить", "callback_data": "adm:audit:0"}, {"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
+            self.tg.edit_msg(chat_id, msg_id, self.format_audit_log(), reply_markup=kb, thread_id=thread_id)
+        elif action == "rsub":
+            self.tg.answer_cb(cb_id, "Проверяю подписку...")
+            kb = {"inline_keyboard": [[{"text": "⬅️ Карточка роутера", "callback_data": f"adm:router:{rid}"}, {"text": "🎛 В панель", "callback_data": "adm:menu:0"}]]}
+            self.tg.edit_msg(chat_id, msg_id, self.format_billing(rid), reply_markup=kb, thread_id=thread_id)
         elif action == "router":
             self.tg.answer_cb(cb_id)
             self.tg.edit_msg(chat_id, msg_id, self.format_admin_router_card(rid), reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
@@ -1040,6 +1130,56 @@ class WrtDeskBot:
             ok, out = self.diag.repair_dns(rid)
             self.storage.log_audit(uid, rid, "dns_restart", ok, out)
             self.tg.edit_msg(chat_id, msg_id, f"{'✅' if ok else '❌'} <b>dnsmasq restart ({html.escape(rid)})</b>", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
+        elif action == "logs":
+            self.tg.answer_cb(cb_id, "Читаю логи и RAM...")
+            ok, out = self.diag.get_router_logs(rid)
+            self.storage.log_audit(uid, rid, "logs", ok, "ok" if ok else out[:120])
+            if not ok:
+                txt = f"❌ Не удалось получить логи <code>{html.escape(rid)}</code>:\n<code>{html.escape(out[:300])}</code>"
+            else:
+                mem, ov, la = "—", "—", "—"
+                log_part = out
+                if "---LOGS---" in out:
+                    head, log_part = out.split("---LOGS---", 1)
+                    for ln in head.splitlines():
+                        if ln.startswith("MEM="):
+                            mem = ln[4:].strip()
+                        elif ln.startswith("OV="):
+                            ov = ln[3:].strip()
+                        elif ln.startswith("LA="):
+                            la = ln[3:].strip()
+                txt = (
+                    f"📋 <b>Ресурсы и логи <code>{html.escape(rid)}</code></b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"• RAM: <code>{html.escape(mem)}</code>\n"
+                    f"• Overlay: <code>{html.escape(ov)}</code>\n"
+                    f"• Load: <code>{html.escape(la)}</code>\n\n"
+                    f"<pre>{html.escape(log_part.strip()[-1800:] or 'логов нет')}</pre>"
+                )
+            self.tg.edit_msg(chat_id, msg_id, txt, reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
+        elif action == "reboot_ask":
+            self.tg.answer_cb(cb_id)
+            kb = {
+                "inline_keyboard": [
+                    [
+                        {"text": "✅ Да, перезагрузить", "callback_data": f"fix:reboot_yes:{rid}"},
+                        {"text": "❌ Отмена", "callback_data": f"adm:router:{rid}"},
+                    ]
+                ]
+            }
+            self.tg.edit_msg(
+                chat_id,
+                msg_id,
+                f"⚠️ <b>Подтверждение перезагрузки</b>\n\nРоутер <code>{html.escape(rid)}</code> будет недоступен ~1–2 минуты. Продолжить?",
+                reply_markup=kb,
+                thread_id=thread_id,
+            )
+        elif action == "reboot_yes":
+            self.tg.answer_cb(cb_id, "Отправляю reboot...")
+            ok, out = self.diag.reboot_router(rid)
+            self.storage.log_audit(uid, rid, "reboot", ok, out)
+            txt = f"🔄 <b>Команда перезагрузки отправлена на <code>{html.escape(rid)}</code>.</b>\nОбычно возвращается в сеть через 1–2 минуты." if ok else f"❌ Ошибка перезагрузки <code>{html.escape(rid)}</code>: <code>{html.escape(out[:200])}</code>"
+            self.tg.edit_msg(chat_id, msg_id, txt, reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
 
     # ---------------- Monitor & Run ----------------
 

@@ -371,6 +371,14 @@ class Storage:
             )
             con.commit()
 
+    def list_recent_audit(self, limit: int = 12) -> list[tuple[int, int, str, str, bool, str]]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT ts, actor_id, router_id, action, ok, summary FROM audit_log ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return [(int(r[0]), int(r[1]), str(r[2]), str(r[3]), bool(r[4]), str(r[5] or "")) for r in rows]
+
     # --- Native WrtDesk Agent routers ---
     def upsert_managed_router(
         self,

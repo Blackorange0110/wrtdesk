@@ -191,6 +191,22 @@ class DiagnosticEngine:
             timeout=20,
         )
 
+    def get_router_logs(self, router_id: str) -> tuple[bool, str]:
+        script = (
+            "mem=$(free -m 2>/dev/null | awk '/Mem:/{printf \"%s/%s MB (свободно %s MB)\", $3, $2, $7}'); "
+            "ov=$(df -h /overlay 2>/dev/null | awk 'NR==2{printf \"%s/%s (%s)\", $3, $2, $5}'); "
+            "la=$(awk '{print $1, $2, $3}' /proc/loadavg 2>/dev/null || echo '—'); "
+            "logs=$(logread 2>/dev/null | grep -iE 'error|warn|fail|crit|sing-box|podkop|dnsmasq|deauth|oom' | tail -n 12); "
+            "if [ -z \"$logs\" ]; then logs=$(logread 2>/dev/null | tail -n 10); fi; "
+            'echo "MEM=$mem"; echo "OV=$ov"; echo "LA=$la"; echo "---LOGS---"; echo "$logs"'
+        )
+        return self._run_remote(router_id, "logs", script, timeout=15)
+
+    def reboot_router(self, router_id: str) -> tuple[bool, str]:
+        # Запускаем reboot с задержкой 1 сек, чтобы SSH успел корректно вернуть ответ
+        ok, out = self._run_remote(router_id, "reboot", "(sleep 1 && reboot) >/dev/null 2>&1 & echo REBOOTING", timeout=10)
+        return ok, out or "REBOOTING"
+
     def auto_repair(self, router_id: str) -> tuple[bool, str]:
         d = self.run_vpn_check(router_id)
         if not d.get("ok"):
