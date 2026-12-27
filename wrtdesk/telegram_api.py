@@ -82,6 +82,34 @@ class TelegramClient:
             payload["message_thread_id"] = thread_id
         return self.call("sendMessage", payload)
 
+    def edit_msg(
+        self,
+        chat_id: int,
+        message_id: int | None,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+        thread_id: int | None = None,
+    ) -> dict[str, Any]:
+        if not message_id:
+            return self.send_msg(chat_id, text, reply_markup=reply_markup, thread_id=thread_id)
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": int(message_id),
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        res = self.call("editMessageText", payload, retries=1)
+        if res.get("ok"):
+            return res
+        desc = str(res.get("description") or "").lower()
+        if "message is not modified" in desc:
+            return {"ok": True, "unchanged": True}
+        return self.send_msg(chat_id, text, reply_markup=reply_markup, thread_id=thread_id)
+
     def answer_cb(self, cb_id: str, text: str = "", *, alert: bool = False) -> dict[str, Any]:
         return self.call(
             "answerCallbackQuery",

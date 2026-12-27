@@ -37,6 +37,10 @@ class FakeTelegram:
         self.sent.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup, "thread_id": thread_id})
         return {"ok": True}
 
+    def edit_msg(self, chat_id: int, message_id: int | None, text: str, *, reply_markup: Any = None, thread_id: int | None = None) -> dict[str, Any]:
+        self.sent.append({"chat_id": chat_id, "message_id": message_id, "text": text, "reply_markup": reply_markup, "thread_id": thread_id, "edited": True})
+        return {"ok": True}
+
     def answer_cb(self, cb_id: str, text: str = "", *, alert: bool = False) -> dict[str, Any]:
         self.callbacks.append({"cb_id": cb_id, "text": text, "alert": alert})
         return {"ok": True}
