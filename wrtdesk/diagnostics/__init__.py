@@ -211,9 +211,6 @@ class DiagnosticEngine:
         if not d.get("ok"):
             return False, f"❌ Нет связи с <code>{html.escape(router_id)}</code> — автопочинка невозможна."
         actions: list[str] = []
-        if "tailscale" in self.enabled_actions and not d.get("TS"):
-            ok, out = self.repair_tailscale(router_id)
-            actions.append(f"{'✅' if ok else '❌'} Восстановление tailscale0: <code>{html.escape(out or 'ok')}</code>")
 
         try:
             wh = int(d.get("WHITS", "0"))
