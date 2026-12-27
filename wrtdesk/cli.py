@@ -48,7 +48,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     inv = build_inventory(cfg, lic, storage=Storage(cfg.db_path))
     if not inv.providers:
-        report(False, "Inventory", "не включён ни один провайдер (hub_api / hub_db / yaml)")
+        report(False, "Inventory", "не включён ни один провайдер (agent / yaml)")
     for p in inv.providers:
         p_ok, p_msg = p.healthcheck()
         report(p_ok, f"Inventory:{p.name}", p_msg)

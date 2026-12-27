@@ -1,4 +1,4 @@
-"""Inventory providers (OWRT Hub API, OWRT Hub SQLite ro, routers.yaml, Composite)."""
+"""Inventory providers (native WrtDesk Agent + routers.yaml + Composite)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -12,7 +12,7 @@ from ..license import LicenseStatus
 class RouterRecord:
     id: str
     name: str
-    source: str  # hub_api | hub_db | yaml
+    source: str  # agent | yaml
     host: str = "127.0.0.1"
     port: int = 22
     user: str = "root"
@@ -44,7 +44,7 @@ class BaseInventoryProvider:
 
 
 class CompositeInventory:
-    """Combines enabled inventory providers and applies license router cap."""
+    """Combines enabled inventory providers (agent + yaml)."""
 
     def __init__(self, providers: list[BaseInventoryProvider], license_status: LicenseStatus):
         self.providers = providers
@@ -74,15 +74,12 @@ class CompositeInventory:
 
 def build_inventory(cfg: AppConfig, lic: LicenseStatus, *, storage: Any = None) -> CompositeInventory:
     from .agent_inv import AgentInventory
-    from .hub_api import HubApiInventory
-    from .hub_db import HubDbInventory
     from .yaml_inv import YamlInventory
 
     inv_cfg = cfg.raw.get("inventory", {})
     mode = str(inv_cfg.get("mode") or "composite").lower()
     ssh_cfg = cfg.raw.get("ssh", {})
     default_user = str(ssh_cfg.get("default_user") or "root")
-    default_host = str(ssh_cfg.get("default_host") or "127.0.0.1")
     default_key = str(ssh_cfg.get("default_key") or "")
 
     providers: list[BaseInventoryProvider] = []
@@ -94,33 +91,6 @@ def build_inventory(cfg: AppConfig, lic: LicenseStatus, *, storage: Any = None) 
                 AgentInventory(
                     storage=storage,
                     online_ttl_sec=int(ag.get("online_ttl_sec", 300)),
-                    default_key=default_key,
-                )
-            )
-
-    if mode in ("hub_api", "composite") and lic.has_feature("hub"):
-        ha = inv_cfg.get("hub_api", {})
-        if mode == "hub_api" or ha.get("enabled", False):
-            providers.append(
-                HubApiInventory(
-                    base_url=str(ha.get("base_url") or "http://127.0.0.1:8080"),
-                    api_token=cfg.hub_api_token,
-                    timeout=float(ha.get("timeout_sec", 15)),
-                    default_user=default_user,
-                    default_host=default_host,
-                    default_key=default_key,
-                )
-            )
-
-    if mode in ("hub_db", "composite") and lic.has_feature("hub"):
-        hd = inv_cfg.get("hub_db", {})
-        if mode == "hub_db" or hd.get("enabled", False):
-            providers.append(
-                HubDbInventory(
-                    db_path=str(hd.get("path") or "/var/lib/owrt-remote/hub.db"),
-                    online_ttl_sec=int(hd.get("online_ttl_sec", 300)),
-                    default_user=default_user,
-                    default_host=default_host,
                     default_key=default_key,
                 )
             )

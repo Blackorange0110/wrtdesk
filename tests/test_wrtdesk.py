@@ -91,10 +91,9 @@ class WrtDeskTestSuite(unittest.TestCase):
             status2, _ = st.consume_bind_token("secret_tok_123", ttl_sec=86400)
             self.assertEqual(status2, "used")
 
-    def test_end_to_end_bot_hub_api_yaml_and_all_sub_providers(self) -> None:
+    def test_end_to_end_agent_yaml_and_all_sub_providers(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
-            # Create standalone routers.yaml + mock hub.db
             routers_yaml = tdir / "routers.yaml"
             routers_yaml.write_text(
                 f"""
@@ -110,31 +109,16 @@ routers:
                 encoding="utf-8",
             )
 
-            hub_db = tdir / "hub.db"
-            con = sqlite3.connect(str(hub_db))
-            try:
-                con.execute(
-                    "CREATE TABLE routers (id TEXT PRIMARY KEY, name TEXT, custom_name TEXT, ssh_host TEXT, ssh_entry_port INTEGER, last_seen INTEGER, deleted_at INTEGER, status_json TEXT)"
-                )
-                con.execute(
-                    "INSERT INTO routers VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    ("hubdb-node-1", "HubDB Node", "", "127.0.0.1", 19200, int(time.time()), 0, json.dumps({"model": "MT3000", "podkop": {"singbox_up": True}})),
-                )
-                con.commit()
-            finally:
-                con.close()
-
             cfg = AppConfig(
                 raw={
                     "brand": {"name": "WrtDesk", "support_handle": "@help", "billing_url": "https://t.me/pay_test"},
+                    "modules": {"wifi_split5g": True, "dns_repair": True, "routing_podkop": True, "billing": True},
                     "telegram": {"admin_ids": [777], "admin_group_id": -100999, "bind_ttl_days": 7, "broadcast_delay_ms": 0},
                     "inventory": {
                         "mode": "composite",
-                        "hub_api": {"enabled": True, "base_url": self.base_url},
-                        "hub_db": {"enabled": True, "path": str(hub_db)},
+                        "agent": {"enabled": True},
                         "yaml": {"enabled": True, "path": str(routers_yaml)},
                     },
-                    "ssh": {"use_hub_api_actions": True},
                     "subscriptions": {
                         "default_provider": "http_header",
                         "http_header": {"enabled": True, "url_template": f"{self.base_url}/sub/{{sub_ref}}"},
@@ -145,7 +129,6 @@ routers:
                 },
                 env={
                     "BOT_TOKEN": "fake",
-                    "OWRT_HUB_API_TOKEN": "test-hub-token",
                     "PANEL_3XUI_USERNAME": "admin",
                     "PANEL_3XUI_PASSWORD": "secret",
                     "REMNAWAVE_API_TOKEN": "test-remna-token",
@@ -160,11 +143,31 @@ routers:
             bot = WrtDeskBot(cfg, tg_client=tg)
             bot.init_identity()
 
-            # 1. Composite inventory sees hub_api + hub_db + yaml
+            # Register two routers via native Agent storage (online + offline)
+            bot.storage.upsert_managed_router(
+                "rb03-pilot",
+                name="RB03 Pilot",
+                ssh_host="127.0.0.1",
+                ssh_port=19101,
+                model="Xiaomi AX3200 (RB03)",
+                release="OpenWrt 25.12.6",
+                uptime=3600,
+                temp="48°C",
+                status_json=json.dumps({"podkop": {"singbox_up": True}}),
+            )
+            bot.storage.upsert_managed_router("cudy-tr3000", name="Cudy TR3000", ssh_host="127.0.0.1", ssh_port=19102)
+            # Mark cudy-tr3000 as offline for 30 min
+            con = sqlite3.connect(str(cfg.db_path))
+            try:
+                con.execute("UPDATE managed_routers SET last_seen=? WHERE router_id='cudy-tr3000'", (int(time.time()) - 1800,))
+                con.commit()
+            finally:
+                con.close()
+
+            # 1. Composite inventory sees agent + yaml
             routers = bot.inventory.list_routers()
             self.assertIn("rb03-pilot", routers)
             self.assertIn("cudy-tr3000", routers)
-            self.assertIn("hubdb-node-1", routers)
             self.assertIn("yaml-office-1", routers)
 
             # 2. Subscriptions: http_header (HEAD + GET Range fallback), 3x-ui (email + subId), Remnawave
@@ -187,7 +190,7 @@ routers:
             self.assertTrue(s_rw.ok)
             self.assertEqual(s_rw.last_sub_request, "sing-box/1.11")
 
-            # 3. Admin /bind -> Client /start bind_... -> Client /check (via Hub API) -> Admin /broadcast
+            # 3. Admin /bind -> Client /start bind_... -> Admin /setsub -> /expiring -> /broadcast
             bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777, "username": "adm"}, "text": "/bind rb03-pilot"})
             bind_msg = tg.sent[-1]["text"]
             self.assertIn("https://t.me/owrt_support_test_bot?start=bind_", bind_msg)
@@ -196,17 +199,11 @@ routers:
             bot.handle_message({"chat": {"id": 5001, "type": "private"}, "from": {"id": 5001, "username": "client1"}, "text": f"/start bind_{tok}"})
             self.assertEqual(bot.storage.get_user_routers(5001), ["rb03-pilot"])
 
-            # Bind 3x-ui sub via /setsub and verify /expiring
             bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/setsub rb03-pilot 3xui alice@example.com Алиса"})
             rep = bot.check_expiring_subs(notify_clients=False)
             self.assertIn("rb03-pilot", rep)
             self.assertIn("Алиса", rep)
 
-            # Client check via Hub API action proxy
-            bot.handle_callback({"id": "cb1", "from": {"id": 5001, "username": "client1"}, "message": {"chat": {"id": 5001}}, "data": "u:check:rb03-pilot"})
-            self.assertIn("работает", tg.sent[-1]["text"])
-
-            # Broadcast preview + confirm
             bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/broadcast Плановые работы в 03:00"})
             cb_send = tg.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
             bot.handle_callback({"id": "cb2", "from": {"id": 777}, "message": {"chat": {"id": 777}}, "data": cb_send})
@@ -247,12 +244,11 @@ routers:
                         "brand": {"name": "WrtDesk"},
                         "modules": {"wifi_split5g": True, "dns_repair": True, "billing": False, "integration_api": True},
                         "telegram": {"admin_ids": [777]},
-                        "inventory": {"mode": "composite", "agent": {"enabled": True}, "hub_api": {"enabled": True, "base_url": self.base_url}},
+                        "inventory": {"mode": "agent", "agent": {"enabled": True}},
                         "integration": {"bind_host": "127.0.0.1", "bind_port": 0, "outbound_webhook_url": f"http://127.0.0.1:{hook_port}/hook"},
                     },
                     env={
                         "BOT_TOKEN": "fake",
-                        "OWRT_HUB_API_TOKEN": "test-hub-token",
                         "WRTDESK_AGENT_TOKEN": "agent-tok-1",
                         "WRTDESK_INTEGRATION_TOKEN": "shop-secret-tok",
                         "WRTDESK_WEBHOOK_SECRET": "wh-secret-key",
@@ -304,31 +300,31 @@ routers:
                     self.assertEqual(r_unauth.status, 401)
 
                     # Router status for shop bot cabinet
-                    r_st = hc.request("GET", f"{api_base}/api/v1/routers/rb03-pilot/status", headers=hdrs)
+                    r_st = hc.request("GET", f"{api_base}/api/v1/routers/native-cudy/status", headers=hdrs)
                     self.assertEqual(r_st.status, 200)
                     self.assertTrue(r_st.json()["router"]["online"])
 
                     # Generate bind link
-                    r_bl = hc.request("POST", f"{api_base}/api/v1/bind-link", headers=hdrs, json_body={"router_id": "rb03-pilot"})
+                    r_bl = hc.request("POST", f"{api_base}/api/v1/bind-link", headers=hdrs, json_body={"router_id": "native-cudy"})
                     self.assertEqual(r_bl.status, 200)
                     self.assertIn("start=bind_", r_bl.json()["bind_url"])
 
                     # Direct owner bind + outbound HMAC webhook
-                    r_ob = hc.request("POST", f"{api_base}/api/v1/owners/bind", headers=hdrs, json_body={"router_id": "rb03-pilot", "telegram_id": 9001, "username": "shop_buyer"})
+                    r_ob = hc.request("POST", f"{api_base}/api/v1/owners/bind", headers=hdrs, json_body={"router_id": "native-cudy", "telegram_id": 9001, "username": "shop_buyer"})
                     self.assertEqual(r_ob.status, 200)
-                    self.assertEqual(bot.storage.get_user_routers(9001), ["rb03-pilot"])
+                    self.assertEqual(bot.storage.get_user_routers(9001), ["native-cudy"])
 
                     # Push external subscription & notify
                     r_sync = hc.request(
                         "POST",
                         f"{api_base}/api/v1/subscriptions/sync",
                         headers=hdrs,
-                        json_body={"router_id": "rb03-pilot", "client_name": "Покупатель", "expire_ts": int(time.time()) + 86400 * 10, "billing_url": "https://t.me/shop?start=pay_rb03"},
+                        json_body={"router_id": "native-cudy", "client_name": "Покупатель", "expire_ts": int(time.time()) + 86400 * 10, "billing_url": "https://t.me/shop?start=pay_cudy"},
                     )
                     self.assertEqual(r_sync.status, 200)
-                    self.assertEqual(bot._billing_url_for("rb03-pilot"), "https://t.me/shop?start=pay_rb03")
+                    self.assertEqual(bot._billing_url_for("native-cudy"), "https://t.me/shop?start=pay_cudy")
 
-                    r_not = hc.request("POST", f"{api_base}/api/v1/notify", headers=hdrs, json_body={"router_id": "rb03-pilot", "text": "Оплата получена!"})
+                    r_not = hc.request("POST", f"{api_base}/api/v1/notify", headers=hdrs, json_body={"router_id": "native-cudy", "text": "Оплата получена!"})
                     self.assertEqual(r_not.status, 200)
                     self.assertEqual(r_not.json()["sent"], 1)
 

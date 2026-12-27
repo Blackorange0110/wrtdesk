@@ -7,7 +7,6 @@ ALL_FEATURES = {
     "core",
     "agent",
     "yaml",
-    "hub",
     "http_header",
     "3xui",
     "remnawave",

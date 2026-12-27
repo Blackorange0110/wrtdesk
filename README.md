@@ -1,30 +1,36 @@
 # WrtDesk — Self-Hosted OpenWrt Support & Monitoring Bot
 
-Коробочный Telegram-бот техподдержки, диагностики и мониторинга парков маршрутизаторов OpenWrt.  
-Работает в связке с **OWRT Hub** (`luci-app-owrt-remote`, Open-Core / MIT) или автономно через `routers.yaml`.
+Полностью автономный Open-Source (MIT) Telegram-бот для мониторинга, диагностики и техподдержки парков маршрутизаторов **OpenWrt**.  
+Написан на чистом Python 3 (0 обязательных внешних зависимостей — только опциональный `PyYAML`) и поставляется с лёгким `ash`-агентом для OpenWrt.
 
 ## Возможности
-- **Инвентарь роутеров**: локальный API OWRT Hub (`/api/bot/*`), прямое read-only чтение `hub.db` (`?mode=ro`), автономный `routers.yaml` или комбинированный режим (`composite`).
-- **Диагностика и 1-клик починки**: проверка доступности контрольных URL, Podkop restart, разделение 5 GHz (с защитой mesh-узлов), восстановление `tailscale0`, перезапуск `dnsmasq`, комплексная автопочинка.
-- **Контроль подписок**: `Subscription-Userinfo` (HEAD + GET Range fallback), **3x-ui** (MHSanaei v3.x и legacy v2.x inbounds), **Remnawave** (v3.x REST API), ежедневная проверка `/expiring` и авто-напоминания владельцам.
-- **Админ-группа с темами**: автоматическое создание темы под каждый роутер, двусторонняя переписка с клиентом, авто-тикет при неудачной самопочинке, интерактивные `/fleet`, `/servers`, `/owners`, `/bind` (одноразовые ссылки с SHA-256 и TTL), `/unbind`, `/broadcast` с предпросмотром и защитой от rate-limit.
-- **Офлайн-лицензия Ed25519**: без облачных «килл-свичей», с Perpetual Fallback.
+- **Удобный интерфейс в одном окне**: живой дашборд администратора, карточка роутера, клиентское меню без техжаргона, переключатель нескольких роутеров, раздельные команды в Telegram-меню, команда `/whoami` для быстрого получения `Telegram ID`.
+- **Автономный инвентарь**:
+  - встроенный `AgentInventory` + лёгкий OpenWrt-агент [`agent/wrtdesk-agent.sh`](agent/wrtdesk-agent.sh) (чистый `ash`, без Python и сторонних пакетов);
+  - статический список `routers.yaml` (или `routers.json`) для роутеров по Tailscale / WireGuard / SSH.
+- **Тикет-система на базе тем Telegram**: автоматическая тема под каждый роутер в супергруппе (`/init`), двусторонняя переписка, авто-тикет при неудачной самопочинке, одноразовые `/bind`-ссылки (SHA-256, TTL), `/owners`, `/unbind`, `/broadcast` с предпросмотром и защитой от `429 RetryAfter`.
+- **Модульная архитектура (`modules:`)**: управление роутерами полностью отделено от биллинга и маршрутизации (`wifi_split5g`, `dns_repair`, опционально `routing_podkop`, `routing_tailscale`, `billing`, `integration_api`).
+- **Интеграция с любым существующим продажным ботом / CRM**:
+  - Входящий REST API (`/api/v1/bind-link`, `/owners/bind`, `/owners/unbind`, `/subscriptions/sync`, `/routers/{id}/status`, `/notify`).
+  - Исходящие HMAC-SHA256 вебхуки (`owner.bound`, `owner.unbound`, `subscription.expiring`).
+  - Поддержка `Subscription-Userinfo` (HEAD + GET Range fallback), **3x-ui** и **Remnawave**.
 
 ## Быстрый старт (Docker)
 ```bash
-cp .env.example .env
-mkdir -p config data keys
-cp config.example.yaml config/config.yaml
-cp messages.ru.example.yaml config/messages.yaml
-cp routers.example.yaml config/routers.yaml
-chmod 600 .env
-
-# Заполните BOT_TOKEN в .env и admin_ids в config/config.yaml
-docker compose build
+git clone https://github.com/Blackorange0110/wrtdesk.git /opt/wrtdesk
+cd /opt/wrtdesk
+bash scripts/install.sh
+```
+1. Пропишите `BOT_TOKEN` в `.env` (и при необходимости `WRTDESK_AGENT_TOKEN` / `WRTDESK_INTEGRATION_TOKEN`).
+2. Добавьте ваш `Telegram ID` в `config/config.yaml → telegram.admin_ids` (узнать ID можно командой `/whoami` в самом боте).
+3. Проверьте конфигурацию и запустите:
+```bash
 docker compose run --rm wrtdesk-bot doctor
 docker compose up -d
 ```
 
+> **Для VPS в РФ**: сборка с зеркалом Docker Hub:
+> `docker compose build --build-arg BASE_IMAGE=dockerhub.timeweb.cloud/library/python:3.12-slim`
+
 ## Лицензия
-Коммерческая (Commercial Source-Available), см. `LICENSE-COMMERCIAL.md`.
-Ядро OWRT Hub (`luci-app-owrt-remote`) распространяется отдельно под лицензией MIT.
+[MIT License](LICENSE)

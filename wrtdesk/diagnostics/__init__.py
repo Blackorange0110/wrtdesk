@@ -1,4 +1,4 @@
-"""Diagnostics & 1-click safe repairs over SSH or OWRT Hub API."""
+"""Diagnostics & 1-click safe repairs over SSH."""
 from __future__ import annotations
 
 import html
@@ -8,7 +8,6 @@ from typing import Any
 
 from ..config import AppConfig, is_valid_router_id
 from ..inventory import CompositeInventory, RouterRecord
-from ..inventory.hub_api import HubApiInventory
 
 SAFE_URL_RE = re.compile(r"^https?://[A-Za-z0-9._:/?#\[\]@!$&'()*+,;=%-]+$")
 
@@ -33,13 +32,6 @@ class DiagnosticEngine:
             self.enabled_actions = enabled
         else:
             self.enabled_actions = {str(a).lower() for a in (self.diag_cfg.get("enabled_actions") or ["podkop", "split5g", "tailscale", "dns"])}
-        self.use_hub_api_actions = bool(self.ssh_cfg.get("use_hub_api_actions", True))
-
-    def _hub_api_provider(self) -> HubApiInventory | None:
-        for p in self.inventory.providers:
-            if isinstance(p, HubApiInventory):
-                return p
-        return None
 
     def _ssh_exec(self, router: RouterRecord, script: str, timeout: int = 20) -> tuple[bool, str]:
         if not router.host or not router.port:
@@ -73,16 +65,12 @@ class DiagnosticEngine:
         except Exception as e:
             return False, str(e)
 
-    def _run_remote(self, router_id: str, action: str, script: str, *, timeout: int = 20, hub_params: dict[str, Any] | None = None) -> tuple[bool, str]:
+    def _run_remote(self, router_id: str, action: str, script: str, *, timeout: int = 20, **_: Any) -> tuple[bool, str]:
         if not is_valid_router_id(router_id):
             return False, "Некорректный ID роутера"
         router = self.inventory.get_router(router_id)
         if not router:
             return False, "Роутер не найден в инвентаре"
-        if router.source == "hub_api" and self.use_hub_api_actions:
-            hub = self._hub_api_provider()
-            if hub is not None:
-                return hub.run_action(router_id, action, hub_params)
         return self._ssh_exec(router, script, timeout=timeout)
 
     def _endpoints(self) -> list[tuple[str, str]]:

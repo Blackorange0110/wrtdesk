@@ -90,10 +90,6 @@ class AppConfig:
         return self.env.get("LICENSE_KEY", "")
 
     @property
-    def hub_api_token(self) -> str:
-        return self.env.get("OWRT_HUB_API_TOKEN", "")
-
-    @property
     def agent_token(self) -> str:
         return self.env.get("WRTDESK_AGENT_TOKEN", "")
 

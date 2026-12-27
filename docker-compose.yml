@@ -4,7 +4,6 @@ services:
     image: wrtdesk-bot:latest
     container_name: wrtdesk-bot
     restart: unless-stopped
-    # Используйте network_mode: host, если OWRT Hub API или SSH-туннели слушают 127.0.0.1 на хосте.
     network_mode: host
     env_file:
       - .env
@@ -12,8 +11,6 @@ services:
       - ./data:/app/data
       - ./config:/app/config:ro
       - ./keys:/app/keys:ro
-      # Раскомментируйте для режима прямого read-only чтения OWRT Hub (монтировать именно КАТАЛОГ ради SQLite WAL!):
-      # - /var/lib/owrt-remote:/var/lib/owrt-remote:ro
     logging:
       driver: json-file
       options:
