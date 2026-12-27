@@ -56,6 +56,11 @@ collect_and_send() {
         "$(json_escape "$ts_ip")" \
         "$overlay_pct")"
 
+    if [ "${PRINT_ONLY:-0}" = "1" ]; then
+        printf '%s\n' "$payload"
+        return 0
+    fi
+
     if command -v curl >/dev/null 2>&1; then
         curl -fsS --max-time 8 -X POST \
             -H "Authorization: Bearer $WRTDESK_AGENT_TOKEN" \
