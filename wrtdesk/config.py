@@ -78,6 +78,20 @@ class AppConfig:
         return self.env.get("OWRT_HUB_API_TOKEN", "")
 
     @property
+    def integration_api_token(self) -> str:
+        return self.env.get("WRTDESK_INTEGRATION_TOKEN", "")
+
+    @property
+    def outbound_webhook_secret(self) -> str:
+        return self.env.get("WRTDESK_WEBHOOK_SECRET", "")
+
+    def module_enabled(self, name: str, default: bool = False) -> bool:
+        mods = self.raw.get("modules")
+        if isinstance(mods, dict) and name in mods:
+            return bool(mods[name])
+        return default
+
+    @property
     def brand_name(self) -> str:
         return str(self.raw.get("brand", {}).get("name") or "WrtDesk")
 

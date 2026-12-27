@@ -254,6 +254,115 @@ routers:
                 else:
                     os.environ["WRTDESK_LICENSE_PUBKEY"] = old_pub
 
+    def test_integration_api_webhooks_and_billing_module_toggle(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from wrtdesk.http_client import HttpClient
+        from wrtdesk.integrations.api import sign_webhook_payload
+
+        received_hooks: list[tuple[str, str, bytes]] = []
+
+        class HookReceiver(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: Any) -> None:
+                return
+
+            def do_POST(self) -> None:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n)
+                received_hooks.append((self.headers.get("X-WrtDesk-Event", ""), self.headers.get("X-WrtDesk-Signature", ""), body))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+        hook_srv = ThreadingHTTPServer(("127.0.0.1", 0), HookReceiver)
+        hook_port = hook_srv.server_address[1]
+        threading.Thread(target=hook_srv.serve_forever, daemon=True).start()
+
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                tdir = Path(td)
+                cfg = AppConfig(
+                    raw={
+                        "brand": {"name": "WrtDesk"},
+                        "modules": {"wifi_split5g": True, "dns_repair": True, "billing": False, "integration_api": True},
+                        "telegram": {"admin_ids": [777]},
+                        "inventory": {"mode": "hub_api", "hub_api": {"enabled": True, "base_url": self.base_url}},
+                        "integration": {"bind_host": "127.0.0.1", "bind_port": 0, "outbound_webhook_url": f"http://127.0.0.1:{hook_port}/hook"},
+                    },
+                    env={
+                        "BOT_TOKEN": "fake",
+                        "OWRT_HUB_API_TOKEN": "test-hub-token",
+                        "WRTDESK_INTEGRATION_TOKEN": "shop-secret-tok",
+                        "WRTDESK_WEBHOOK_SECRET": "wh-secret-key",
+                    },
+                    messages=dict(DEFAULT_MESSAGES),
+                    data_dir=tdir / "data",
+                    config_path=tdir / "config.yaml",
+                    tz=parse_tz("UTC+3"),
+                )
+                tg = FakeTelegram()
+                bot = WrtDeskBot(cfg, tg_client=tg)
+                bot.init_identity()
+
+                # 1. Billing hidden when modules.billing: false
+                kb_texts = [b["text"] for row in bot.user_menu_kb("rb03-pilot")["inline_keyboard"] for b in row]
+                self.assertFalse(any("подписк" in t.lower() for t in kb_texts))
+
+                # 2. Start Integration API and test shop-bot flow
+                assert bot.integration_api is not None
+                _, api_port = bot.integration_api.start()
+                try:
+                    hc = HttpClient()
+                    hdrs = {"Authorization": "Bearer shop-secret-tok"}
+                    api_base = f"http://127.0.0.1:{api_port}"
+
+                    # Unauthorized rejected
+                    r_unauth = hc.request("GET", f"{api_base}/api/v1/routers/rb03-pilot/status")
+                    self.assertEqual(r_unauth.status, 401)
+
+                    # Router status for shop bot cabinet
+                    r_st = hc.request("GET", f"{api_base}/api/v1/routers/rb03-pilot/status", headers=hdrs)
+                    self.assertEqual(r_st.status, 200)
+                    self.assertTrue(r_st.json()["router"]["online"])
+
+                    # Generate bind link
+                    r_bl = hc.request("POST", f"{api_base}/api/v1/bind-link", headers=hdrs, json_body={"router_id": "rb03-pilot"})
+                    self.assertEqual(r_bl.status, 200)
+                    self.assertIn("start=bind_", r_bl.json()["bind_url"])
+
+                    # Direct owner bind + outbound HMAC webhook
+                    r_ob = hc.request("POST", f"{api_base}/api/v1/owners/bind", headers=hdrs, json_body={"router_id": "rb03-pilot", "telegram_id": 9001, "username": "shop_buyer"})
+                    self.assertEqual(r_ob.status, 200)
+                    self.assertEqual(bot.storage.get_user_routers(9001), ["rb03-pilot"])
+
+                    # Push external subscription & notify
+                    r_sync = hc.request(
+                        "POST",
+                        f"{api_base}/api/v1/subscriptions/sync",
+                        headers=hdrs,
+                        json_body={"router_id": "rb03-pilot", "client_name": "Покупатель", "expire_ts": int(time.time()) + 86400 * 10, "billing_url": "https://t.me/shop?start=pay_rb03"},
+                    )
+                    self.assertEqual(r_sync.status, 200)
+                    self.assertEqual(bot._billing_url_for("rb03-pilot"), "https://t.me/shop?start=pay_rb03")
+
+                    r_not = hc.request("POST", f"{api_base}/api/v1/notify", headers=hdrs, json_body={"router_id": "rb03-pilot", "text": "Оплата получена!"})
+                    self.assertEqual(r_not.status, 200)
+                    self.assertEqual(r_not.json()["sent"], 1)
+
+                    # Wait briefly for async outbound webhook
+                    for _ in range(20):
+                        if received_hooks:
+                            break
+                        time.sleep(0.05)
+                    self.assertTrue(received_hooks)
+                    ev, sig, raw_body = received_hooks[0]
+                    self.assertEqual(ev, "owner.bound")
+                    self.assertTrue(sig.startswith("sha256="))
+                finally:
+                    bot.integration_api.stop()
+        finally:
+            hook_srv.shutdown()
+            hook_srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

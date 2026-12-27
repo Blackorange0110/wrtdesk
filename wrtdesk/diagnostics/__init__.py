@@ -19,7 +19,20 @@ class DiagnosticEngine:
         self.inventory = inventory
         self.ssh_cfg = cfg.raw.get("ssh", {})
         self.diag_cfg = cfg.raw.get("diagnostics", {})
-        self.enabled_actions = {str(a).lower() for a in (self.diag_cfg.get("enabled_actions") or ["podkop", "split5g", "tailscale", "dns"])}
+        mods = cfg.raw.get("modules")
+        if isinstance(mods, dict):
+            enabled: set[str] = set()
+            if mods.get("wifi_split5g", True):
+                enabled.add("split5g")
+            if mods.get("dns_repair", True):
+                enabled.add("dns")
+            if mods.get("routing_podkop", False):
+                enabled.add("podkop")
+            if mods.get("routing_tailscale", False):
+                enabled.add("tailscale")
+            self.enabled_actions = enabled
+        else:
+            self.enabled_actions = {str(a).lower() for a in (self.diag_cfg.get("enabled_actions") or ["podkop", "split5g", "tailscale", "dns"])}
         self.use_hub_api_actions = bool(self.ssh_cfg.get("use_hub_api_actions", True))
 
     def _hub_api_provider(self) -> HubApiInventory | None:

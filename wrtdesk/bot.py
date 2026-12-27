@@ -13,6 +13,7 @@ from typing import Any
 from .config import AppConfig, is_valid_router_id
 from .diagnostics import DiagnosticEngine, format_diag_report
 from .http_client import HttpClient
+from .integrations.api import IntegrationApiServer, WebhookDispatcher
 from .inventory import CompositeInventory, RouterRecord, build_inventory
 from .license import LicenseStatus, verify_license
 from .storage import Storage
@@ -65,6 +66,19 @@ class WrtDeskBot:
         self.inventory: CompositeInventory = build_inventory(cfg, self.lic)
         self.subs: SubscriptionManager = build_subscriptions(cfg, self.lic)
         self.diag = DiagnosticEngine(cfg, self.inventory)
+        int_cfg = cfg.raw.get("integration", {})
+        self.webhooks = WebhookDispatcher(
+            url=str(int_cfg.get("outbound_webhook_url") or ""),
+            secret=cfg.outbound_webhook_secret,
+        )
+        self.integration_api: IntegrationApiServer | None = None
+        if self.integration_api_enabled:
+            self.integration_api = IntegrationApiServer(
+                self,
+                host=str(int_cfg.get("bind_host") or "127.0.0.1"),
+                port=int(int_cfg.get("bind_port") or 18090),
+                token=cfg.integration_api_token,
+            )
 
         self._cooldowns: dict[tuple[str, str], float] = {}
         self._pending_broadcast: dict[str, str] = {}
@@ -80,27 +94,52 @@ class WrtDeskBot:
             self.subs = build_subscriptions(self.cfg, self.lic)
             self.diag = DiagnosticEngine(self.cfg, self.inventory)
 
+    @property
+    def billing_enabled(self) -> bool:
+        mods = self.cfg.raw.get("modules")
+        if isinstance(mods, dict) and "billing" in mods:
+            return bool(mods["billing"])
+        return True
+
+    @property
+    def integration_api_enabled(self) -> bool:
+        return self.cfg.module_enabled("integration_api", default=False)
+
+    def _billing_url_for(self, router_id: str) -> str:
+        ext = self.storage.get_external_sub(router_id)
+        if ext and ext.get("billing_url"):
+            return str(ext["billing_url"]).strip()
+        if self.cfg.billing_url:
+            return self.cfg.billing_url.replace("{router_id}", router_id)
+        return ""
+
     def _register_commands(self) -> None:
         user_cmds = [
             {"command": "start", "description": "🏠 Главное меню"},
             {"command": "status", "description": "📡 Состояние моего роутера"},
             {"command": "check", "description": "⚡ Проверить интернет"},
             {"command": "wifi", "description": "📶 Мои сети Wi-Fi"},
-            {"command": "billing", "description": "⏳ Моя подписка"},
-            {"command": "support", "description": "🆘 Написать мастеру"},
         ]
+        if self.billing_enabled:
+            user_cmds.append({"command": "billing", "description": "⏳ Моя подписка"})
+        user_cmds.append({"command": "support", "description": "🆘 Написать мастеру"})
         self.tg.call("setMyCommands", {"commands": user_cmds})
 
         admin_cmds = [
             {"command": "admin", "description": "🎛 Панель управления"},
             {"command": "fleet", "description": "📡 Парк роутеров"},
-            {"command": "expiring", "description": "⏳ Истекающие подписки"},
-            {"command": "bind", "description": "🔗 Ссылка привязки"},
-            {"command": "owners", "description": "👥 Привязанные клиенты"},
-            {"command": "broadcast", "description": "📢 Рассылка клиентам"},
-            {"command": "license", "description": "🔑 Статус лицензии"},
-            {"command": "start", "description": "🏠 Главное меню"},
         ]
+        if self.billing_enabled:
+            admin_cmds.append({"command": "expiring", "description": "⏳ Истекающие подписки"})
+        admin_cmds.extend(
+            [
+                {"command": "bind", "description": "🔗 Ссылка привязки"},
+                {"command": "owners", "description": "👥 Привязанные клиенты"},
+                {"command": "broadcast", "description": "📢 Рассылка клиентам"},
+                {"command": "license", "description": "🔑 Статус лицензии"},
+                {"command": "start", "description": "🏠 Главное меню"},
+            ]
+        )
         for aid in self.cfg.admin_ids:
             self.tg.call("setMyCommands", {"commands": admin_cmds, "scope": {"type": "chat", "chat_id": aid}})
 
@@ -131,13 +170,14 @@ class WrtDeskBot:
                 {"text": "⚡ Проверить интернет", "callback_data": f"u:check:{router_id}"},
                 {"text": "🔧 Починить в 1 клик", "callback_data": f"u:repair:{router_id}"},
             ],
-            [
-                {"text": "📶 Мои сети Wi-Fi", "callback_data": f"u:wifi:{router_id}"},
-                {"text": "⏳ Моя подписка", "callback_data": f"u:billing:{router_id}"},
-            ],
         ]
-        if self.cfg.billing_url:
-            rows.append([{"text": "💳 Оплатить / Продлить подписку", "url": self.cfg.billing_url}])
+        row2 = [{"text": "📶 Мои сети Wi-Fi", "callback_data": f"u:wifi:{router_id}"}]
+        if self.billing_enabled:
+            row2.append({"text": "⏳ Моя подписка", "callback_data": f"u:billing:{router_id}"})
+        rows.append(row2)
+        b_url = self._billing_url_for(router_id) if self.billing_enabled else ""
+        if b_url:
+            rows.append([{"text": "💳 Оплатить / Продлить подписку", "url": b_url}])
         rows.append(
             [
                 {"text": "🆘 Написать мастеру", "callback_data": f"u:support:{router_id}"},
@@ -156,8 +196,9 @@ class WrtDeskBot:
         rows: list[list[dict[str, Any]]] = []
         if include_repair:
             rows.append([{"text": "🔧 Починить в 1 клик (15 сек)", "callback_data": f"u:repair:{router_id}"}])
-        if include_billing_url and self.cfg.billing_url:
-            rows.append([{"text": "💳 Оплатить / Продлить подписку", "url": self.cfg.billing_url}])
+        b_url = self._billing_url_for(router_id) if (include_billing_url and self.billing_enabled) else ""
+        if b_url:
+            rows.append([{"text": "💳 Оплатить / Продлить подписку", "url": b_url}])
         rows.append(
             [
                 {"text": "⬅️ Главное меню", "callback_data": f"u:status:{router_id}"},
@@ -206,14 +247,16 @@ class WrtDeskBot:
 
     def admin_main_kb(self, *, online_cnt: int = 0, total_cnt: int = 0, uid: int = 0) -> dict[str, Any]:
         fleet_label = f"📡 Парк ({online_cnt}/{total_cnt})" if total_cnt else "📡 Парк роутеров"
-        row1 = [
-            {"text": fleet_label, "callback_data": "adm:fleet:0"},
-            {"text": "⏳ Подписки", "callback_data": "adm:expiring:0"},
-        ]
-        row2 = [
-            {"text": "🔗 Привязать клиента", "callback_data": "adm:bindmenu:0"},
-            {"text": "👥 Клиенты", "callback_data": "adm:owners:0"},
-        ]
+        row1 = [{"text": fleet_label, "callback_data": "adm:fleet:0"}]
+        if self.billing_enabled:
+            row1.append({"text": "⏳ Подписки", "callback_data": "adm:expiring:0"})
+        else:
+            row1.append({"text": "👥 Клиенты", "callback_data": "adm:owners:0"})
+        row2 = [{"text": "🔗 Привязать клиента", "callback_data": "adm:bindmenu:0"}]
+        if self.billing_enabled:
+            row2.append({"text": "👥 Клиенты", "callback_data": "adm:owners:0"})
+        else:
+            row2.append({"text": "📢 Рассылка", "callback_data": "adm:bchelp:0"})
         row3 = [{"text": "📢 Рассылка", "callback_data": "adm:bchelp:0"}]
         if self.cfg.raw.get("servers"):
             row3.append({"text": "🌐 Серверы", "callback_data": "adm:servers:0"})
@@ -344,13 +387,28 @@ class WrtDeskBot:
         return None
 
     def format_billing(self, router_id: str) -> str:
-        entry = self._resolve_sub_entry(router_id)
-        if not entry:
-            return self.cfg.msg("billing_unbound", router_id=html.escape(router_id))
-        cname, prov, sub_ref = entry
-        info: SubInfo = self.subs.fetch(sub_ref, provider=prov, client_name=cname)
-        if not info.ok:
-            return f"⚠️ Не удалось получить данные подписки: <code>{html.escape(info.error[:140])}</code>"
+        if not self.billing_enabled:
+            return "ℹ️ Модуль подписок отключён администратором."
+        ext = self.storage.get_external_sub(router_id)
+        if ext:
+            info = SubInfo(
+                ok=True,
+                provider="external",
+                client_name=ext["client_name"],
+                upload_bytes=ext["upload_bytes"],
+                download_bytes=ext["download_bytes"],
+                total_bytes=ext["total_bytes"],
+                expire_ts=ext["expire_ts"],
+                enabled=ext["enabled"],
+            )
+        else:
+            entry = self._resolve_sub_entry(router_id)
+            if not entry:
+                return self.cfg.msg("billing_unbound", router_id=html.escape(router_id))
+            cname, prov, sub_ref = entry
+            info = self.subs.fetch(sub_ref, provider=prov, client_name=cname)
+            if not info.ok:
+                return f"⚠️ Не удалось получить данные подписки: <code>{html.escape(info.error[:140])}</code>"
 
         used_gb = (info.upload_bytes + info.download_bytes) / (1024 ** 3)
         traffic_str = f"{used_gb:.2f} ГБ / безлимит" if info.total_bytes == 0 else f"{used_gb:.2f} / {info.total_bytes / (1024 ** 3):.1f} ГБ"
@@ -431,10 +489,18 @@ class WrtDeskBot:
         for rid, cname, prov, sref in self.storage.list_router_subs():
             entries[rid] = (cname, prov, sref)
 
+        ext_map = dict(self.storage.list_external_subs())
+        all_rids = sorted(set(entries.keys()) | set(ext_map.keys()))
+
         now_ts = int(time.time())
         soon: list[tuple[int, str, str, str]] = []
-        for rid, (cname, prov, sref) in sorted(entries.items()):
-            info = self.subs.fetch(sref, provider=prov, client_name=cname)
+        for rid in all_rids:
+            if rid in ext_map:
+                e = ext_map[rid]
+                info = SubInfo(ok=True, provider="external", client_name=e["client_name"], expire_ts=e["expire_ts"], enabled=e["enabled"])
+            else:
+                cname, prov, sref = entries[rid]
+                info = self.subs.fetch(sref, provider=prov, client_name=cname)
             if not info.ok or info.expire_ts <= 0:
                 continue
             days_left = (info.expire_ts - now_ts) // 86400
@@ -444,7 +510,8 @@ class WrtDeskBot:
             if notify_clients and days_left in notify_days:
                 tag = f"{dt}_{days_left}d"
                 if not self.storage.was_expiry_notified(rid, tag):
-                    kb = {"inline_keyboard": [[{"text": "💳 Оплатить / Продлить", "url": self.cfg.billing_url}]]} if self.cfg.billing_url else None
+                    b_url = self._billing_url_for(rid)
+                    kb = {"inline_keyboard": [[{"text": "💳 Оплатить / Продлить", "url": b_url}]]} if b_url else None
                     for oid in self.storage.get_router_owners(rid):
                         self.tg.send_msg(
                             oid,
@@ -452,6 +519,7 @@ class WrtDeskBot:
                             f"Срок подписки заканчивается <b>{dt}</b> (осталось <b>{days_left} дн.</b>).",
                             reply_markup=kb,
                         )
+                    self.webhooks.emit("subscription.expiring", {"router_id": rid, "days_left": days_left, "expire_date": dt})
                     self.storage.mark_expiry_notified(rid, tag)
 
         soon.sort()
@@ -563,6 +631,7 @@ class WrtDeskBot:
                 assert rid is not None
                 self.storage.bind_owner(rid, uid, uname)
                 self._user_active_router[uid] = rid
+                self.webhooks.emit("owner.bound", {"router_id": rid, "telegram_id": uid, "username": uname, "source": "bind_link"})
                 self.tg.send_msg(chat_id, self.cfg.msg("welcome_bound", router_id=html.escape(rid)), reply_markup=self.user_menu_kb(rid, uid=uid))
                 grp = self.get_admin_group_id()
                 if grp:
@@ -989,7 +1058,7 @@ class WrtDeskBot:
 
             now_local = datetime.now(self.cfg.tz)
             today_str = now_local.strftime("%Y-%m-%d")
-            if now_local.hour == check_hour and self.storage.get_setting("last_expiry_check_day") != today_str:
+            if self.billing_enabled and now_local.hour == check_hour and self.storage.get_setting("last_expiry_check_day") != today_str:
                 self.storage.set_setting("last_expiry_check_day", today_str)
                 rep = self.check_expiring_subs(notify_clients=True)
                 if "Истекающие подписки" in rep:
@@ -1019,6 +1088,8 @@ class WrtDeskBot:
             except ValueError:
                 pass
 
+        if self.integration_api is not None:
+            self.integration_api.start()
         threading.Thread(target=self._monitor_loop, daemon=True).start()
         log.info(
             "WrtDesk started: @%s (id=%s) | tier=%s (max_routers=%d) | admins=%s",

@@ -66,6 +66,17 @@ class Storage:
                     sub_ref TEXT NOT NULL,
                     updated_at INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS external_subs (
+                    router_id TEXT PRIMARY KEY,
+                    client_name TEXT NOT NULL DEFAULT '',
+                    expire_ts INTEGER NOT NULL DEFAULT 0,
+                    upload_bytes INTEGER NOT NULL DEFAULT 0,
+                    download_bytes INTEGER NOT NULL DEFAULT 0,
+                    total_bytes INTEGER NOT NULL DEFAULT 0,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    billing_url TEXT NOT NULL DEFAULT '',
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE TABLE IF NOT EXISTS alert_state (
                     router_id TEXT PRIMARY KEY,
                     was_offline INTEGER DEFAULT 0,
@@ -226,6 +237,84 @@ class Storage:
                 "SELECT router_id, client_name, provider, sub_ref FROM router_subs ORDER BY router_id"
             ).fetchall()
         return [(r[0], r[1] or "", r[2] or "", r[3]) for r in rows]
+
+    # --- External pushed subscriptions (from shop bots / CRM) ---
+    def upsert_external_sub(
+        self,
+        router_id: str,
+        *,
+        client_name: str = "",
+        expire_ts: int = 0,
+        upload_bytes: int = 0,
+        download_bytes: int = 0,
+        total_bytes: int = 0,
+        enabled: bool = True,
+        billing_url: str = "",
+    ) -> None:
+        with self._connect() as con:
+            con.execute(
+                """
+                INSERT OR REPLACE INTO external_subs(
+                    router_id, client_name, expire_ts, upload_bytes, download_bytes,
+                    total_bytes, enabled, billing_url, updated_at
+                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    router_id,
+                    client_name,
+                    int(expire_ts or 0),
+                    int(upload_bytes or 0),
+                    int(download_bytes or 0),
+                    int(total_bytes or 0),
+                    1 if enabled else 0,
+                    billing_url,
+                    int(time.time()),
+                ),
+            )
+            con.commit()
+
+    def get_external_sub(self, router_id: str) -> dict | None:
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT client_name, expire_ts, upload_bytes, download_bytes, total_bytes, enabled, billing_url, updated_at "
+                "FROM external_subs WHERE router_id=?",
+                (router_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "client_name": row[0] or "",
+            "expire_ts": int(row[1] or 0),
+            "upload_bytes": int(row[2] or 0),
+            "download_bytes": int(row[3] or 0),
+            "total_bytes": int(row[4] or 0),
+            "enabled": bool(row[5]),
+            "billing_url": row[6] or "",
+            "updated_at": int(row[7] or 0),
+        }
+
+    def list_external_subs(self) -> list[tuple[str, dict]]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT router_id, client_name, expire_ts, upload_bytes, download_bytes, total_bytes, enabled, billing_url, updated_at "
+                "FROM external_subs ORDER BY router_id"
+            ).fetchall()
+        return [
+            (
+                r[0],
+                {
+                    "client_name": r[1] or "",
+                    "expire_ts": int(r[2] or 0),
+                    "upload_bytes": int(r[3] or 0),
+                    "download_bytes": int(r[4] or 0),
+                    "total_bytes": int(r[5] or 0),
+                    "enabled": bool(r[6]),
+                    "billing_url": r[7] or "",
+                    "updated_at": int(r[8] or 0),
+                },
+            )
+            for r in rows
+        ]
 
     # --- Alerts & expiry dedup ---
     def get_alert_state(self, router_id: str) -> tuple[int, int]:

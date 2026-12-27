@@ -2,7 +2,21 @@
 brand:
   name: "WrtDesk"
   support_handle: "@your_support"
-  billing_url: ""          # Например: https://t.me/your_billing_bot (если пусто — кнопка оплаты скрыта)
+  billing_url: ""          # Например: https://t.me/your_billing_bot?start=renew_{router_id}
+
+# Модули (ядро управления роутерами отделено от биллинга и маршрутизации)
+modules:
+  wifi_split5g: true       # Базовая функция OpenWrt
+  dns_repair: true         # Базовая функция OpenWrt
+  routing_podkop: false    # Подключаемый модуль Podkop / sing-box
+  routing_tailscale: false # Подключаемый модуль tailscale0
+  billing: false           # Подключаемый модуль подписок (кнопки, /expiring, /setsub)
+  integration_api: false   # REST API + HMAC-вебхуки для внешних продажных ботов / CRM
+
+integration:
+  bind_host: "127.0.0.1"
+  bind_port: 18090
+  outbound_webhook_url: "" # URL вашего продажного бота / n8n для событий WrtDesk
 
 telegram:
   admin_ids: []            # Список числовых Telegram ID администраторов: [123456789]
