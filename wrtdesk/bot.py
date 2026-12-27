@@ -33,6 +33,19 @@ def fmt_uptime(sec: int) -> str:
     return f"{d} дн. {h} ч." if d else (f"{h} ч. {m} мин." if h else f"{m} мин.")
 
 
+def fmt_age(sec: int) -> str:
+    if sec <= 0 or sec >= 999990:
+        return "давно"
+    d, rem = divmod(int(sec), 86400)
+    h, rem = divmod(rem, 3600)
+    m = rem // 60
+    if d:
+        return f"{d} дн."
+    if h:
+        return f"{h} ч."
+    return f"{max(1, m)} мин."
+
+
 def _short_label(text: str, limit: int = 20) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
@@ -381,8 +394,14 @@ class WrtDeskBot:
         for rid_o, _, _ in self.storage.list_all_owners():
             owners_map[rid_o] = owners_map.get(rid_o, 0) + 1
         lines = [f"🩺 <b>Сводка здоровья парка ({len(routers)})</b>", "━━━━━━━━━━━━━━━━━━━━"]
-        for r in sorted(routers.values(), key=lambda x: (not self._is_problem_router(x), not x.online, x.id)):
-            ico = "🔴" if not r.online else ("⚠️" if self._is_problem_router(r) else "🟢")
+        for r in sorted(routers.values(), key=lambda x: (not self._is_problem_router(x), not x.online, x.age_s, x.id)):
+            if not r.online:
+                parts = [f"🔴 <b>{html.escape(r.name)}</b>", f"оффлайн {fmt_age(r.age_s)}"]
+                if owners_map.get(r.id):
+                    parts.append(f"👤{owners_map[r.id]}")
+                lines.append(" · ".join(parts))
+                continue
+            ico = "⚠️" if self._is_problem_router(r) else "🟢"
             parts = [f"{ico} <b>{html.escape(r.name)}</b>"]
             if r.temp and str(r.temp) != "—":
                 parts.append(f"🌡{html.escape(str(r.temp))}")
@@ -411,7 +430,7 @@ class WrtDeskBot:
         r = self.inventory.get_router(router_id)
         if not r:
             return f"❌ Роутер <code>{html.escape(router_id)}</code> не найден в инвентаре."
-        state = "🟢 Онлайн" if r.online else f"🔴 Оффлайн ({r.age_s // 60} мин назад)"
+        state = "🟢 Онлайн" if r.online else f"🔴 Оффлайн ({fmt_age(r.age_s)})"
         pdk = r.podkop or {}
         pdk_str = "✅ активен" if pdk.get("singbox_up") else "⚠️ проверить"
         owners = [u or str(oid) for rid_o, oid, u in self.storage.list_all_owners() if rid_o == router_id]
