@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 import secrets
+import shlex
 import signal
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from . import __version__
@@ -21,6 +24,9 @@ from .subscriptions import SubInfo, SubscriptionManager, build_subscriptions
 from .telegram_api import TelegramClient
 
 log = logging.getLogger("wrtdesk.bot")
+SSH_PUBKEY_RE = re.compile(
+    r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256)\s+[A-Za-z0-9+/=]{20,2048}(?:\s+[A-Za-z0-9._@:-]{1,64})?$"
+)
 
 
 def fmt_uptime(sec: int) -> str:
@@ -95,6 +101,7 @@ class WrtDeskBot:
 
         self._cooldowns: dict[tuple[str, str], float] = {}
         self._pending_broadcast: dict[str, tuple[str, float]] = {}
+        self._pending_add_router: dict[int, dict[str, Any]] = {}
         self._user_active_router: dict[int, str] = {}
         self._awaiting_support: set[int] = set()
         self._stop_event = threading.Event()
@@ -322,7 +329,12 @@ class WrtDeskBot:
             rows.append(row)
         rows.append(
             [
+                {"text": "➕ Добавить роутер", "callback_data": "adm:addrouter:0"},
                 {"text": "🩺 Сводка", "callback_data": "adm:health:0"},
+            ]
+        )
+        rows.append(
+            [
                 {"text": "🔄 Обновить", "callback_data": f"adm:fleet:{flt}"},
                 {"text": "⬅️ Панель", "callback_data": "adm:menu:0"},
             ]
@@ -686,10 +698,13 @@ class WrtDeskBot:
             self.tg.send_msg(chat_id, f"🆔 Ваш Telegram ID: <code>{uid}</code>\nЧат ID: <code>{chat_id}</code>", thread_id=thread_id)
             return
 
-        # 1. Admin commands
+        # 1. Admin commands & pending interactive admin flows
         if self.is_admin(uid) and (chat_type == "private" or chat_id == self.get_admin_group_id() or cmd_text.startswith("/init")):
             if self._handle_admin_command(chat_id, chat_type, uid, cmd_text, thread_id):
                 return
+            if chat_type == "private" and text and not text.startswith("/") and uid in self._pending_add_router:
+                if self._handle_pending_add_router(chat_id, uid, text):
+                    return
 
         # 2. Admin group replies -> bound owners
         if chat_type in ("group", "supergroup"):
@@ -874,6 +889,14 @@ class WrtDeskBot:
 
         if cmd_text.startswith("/fleet"):
             self._send_fleet(chat_id, None, thread_id)
+            return True
+
+        if cmd_text.startswith("/addrouter"):
+            parts = cmd_text.split(None, 1)
+            if len(parts) < 2 or not parts[1].strip():
+                self._start_add_router_prompt(chat_id, None, uid, thread_id)
+            else:
+                self._start_add_router_step2(chat_id, None, uid, parts[1].strip(), thread_id)
             return True
 
         if cmd_text.startswith("/bind"):
@@ -1105,6 +1128,155 @@ class WrtDeskBot:
             self.tg.answer_cb(cb_id)
             kb = {"inline_keyboard": [[{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
             self.tg.edit_msg(chat_id, msg_id, "📢 <b>Массовая рассылка клиентам</b>\n\nОтправьте команду:\n<code>/broadcast Ваш текст сообщения</code>\n\nБот сначала покажет предпросмотр и количество получателей.", reply_markup=kb, thread_id=thread_id)
+        elif action == "addrouter":
+            self.tg.answer_cb(cb_id)
+            self._start_add_router_prompt(chat_id, msg_id, uid, thread_id)
+        elif action == "addcancel":
+            self._pending_add_router.pop(uid, None)
+            self.tg.answer_cb(cb_id, "Отменено")
+            self._send_fleet(chat_id, msg_id, thread_id)
+
+    def _start_add_router_prompt(self, chat_id: int, msg_id: int | None, uid: int, thread_id: int | None) -> None:
+        self._pending_add_router[uid] = {"stage": "await_id", "ts": time.time()}
+        kb = {"inline_keyboard": [[{"text": "❌ Отмена", "callback_data": "adm:addcancel:0"}]]}
+        txt = (
+            "➕ <b>Добавление нового роутера</b> (шаг 1 из 2)\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            "Отправьте короткий ID роутера (латиница, цифры, <code>-</code>, <code>_</code>).\n"
+            "Например: <code>office-ax3000</code>"
+        )
+        self.tg.edit_msg(chat_id, msg_id, txt, reply_markup=kb, thread_id=thread_id)
+
+    def _build_add_router_cmd(self, router_id: str, port: int) -> tuple[bool, str]:
+        prov = self.cfg.raw.get("agent_provisioning") or {}
+        server_host = str(prov.get("server_host") or "").strip()
+        if not server_host:
+            return False, "Не задан <code>agent_provisioning.server_host</code> в <code>config.yaml</code>."
+        server_user = str(prov.get("server_user") or "root").strip()
+        server_ssh_port = int(prov.get("server_ssh_port") or 22)
+        int_cfg = self.cfg.raw.get("integration") or {}
+        api_port = int(prov.get("api_port") or int_cfg.get("bind_port") or 21090)
+        base_url = str(prov.get("installer_base_url") or "https://raw.githubusercontent.com/Blackorange0110/wrtdesk/main/agent").rstrip("/")
+        agent_tok = self.cfg.agent_token or self.cfg.integration_api_token
+        if not agent_tok:
+            return False, "Не задан <code>WRTDESK_AGENT_TOKEN</code> в <code>.env</code>."
+
+        server_pubkey = ""
+        key_path = str((self.cfg.raw.get("ssh") or {}).get("default_key") or "").strip()
+        if key_path:
+            pub_file = Path(key_path + ".pub")
+            if pub_file.exists():
+                server_pubkey = pub_file.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+
+        env_parts = [
+            f"SERVER_HOST={shlex.quote(server_host)}",
+            f"SERVER_USER={shlex.quote(server_user)}",
+            f"SERVER_SSH_PORT={server_ssh_port}",
+            f"API_PORT={api_port}",
+            f"ROUTER_ID={shlex.quote(router_id)}",
+            f"TUNNEL_PORT={port}",
+            f"WRTDESK_AGENT_TOKEN={shlex.quote(agent_tok)}",
+        ]
+        if server_pubkey:
+            env_parts.append(f"SERVER_PUBKEY={shlex.quote(server_pubkey)}")
+
+        cmd = (
+            f"curl -fsSL {shlex.quote(base_url + '/wrtdesk-agent.sh')} -o /usr/bin/wrtdesk-agent.sh && "
+            f"chmod +x /usr/bin/wrtdesk-agent.sh && "
+            f"curl -fsSL {shlex.quote(base_url + '/install-agent.sh')} | "
+            f"{' '.join(env_parts)} sh"
+        )
+        return True, cmd
+
+    def _start_add_router_step2(self, chat_id: int, msg_id: int | None, uid: int, raw_rid: str, thread_id: int | None) -> None:
+        rid = raw_rid.strip()
+        if not is_valid_router_id(rid):
+            kb = {"inline_keyboard": [[{"text": "❌ Отмена", "callback_data": "adm:addcancel:0"}]]}
+            self.tg.edit_msg(chat_id, msg_id, "❌ Некорректный ID роутера. Используйте только латиницу, цифры, <code>-</code>, <code>_</code>, <code>.</code> (до 44 символов).", reply_markup=kb, thread_id=thread_id)
+            return
+        prov = self.cfg.raw.get("agent_provisioning") or {}
+        p_start = int(prov.get("port_range_start") or 20101)
+        p_end = int(prov.get("port_range_end") or 20999)
+        port = self.storage.allocate_next_ssh_port(rid, start=p_start, end=p_end)
+        ok, cmd_or_err = self._build_add_router_cmd(rid, port)
+        if not ok:
+            self._pending_add_router.pop(uid, None)
+            self.tg.edit_msg(chat_id, msg_id, f"❌ {cmd_or_err}", thread_id=thread_id)
+            return
+        self.storage.reserve_managed_router(rid, port)
+        self._pending_add_router[uid] = {"stage": "await_pubkey", "router_id": rid, "port": port, "ts": time.time()}
+        kb = {"inline_keyboard": [[{"text": "❌ Отмена", "callback_data": "adm:addcancel:0"}]]}
+        txt = (
+            f"➕ <b>Подключение <code>{html.escape(rid)}</code></b> (порт <code>{port}</code>) — шаг 2 из 2\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"1️⃣ Выполните команду по SSH на роутере:\n\n"
+            f"<pre>{html.escape(cmd_or_err)}</pre>\n\n"
+            f"2️⃣ В конце вывода роутер напечатает строку <code>TUNNEL_PUBKEY:ssh-ed25519 ...</code>.\n"
+            f"Скопируйте её и отправьте сюда — я сам безопасно пропишу уникальный ключ с правами <code>restrict,port-forwarding</code>."
+        )
+        self.tg.edit_msg(chat_id, msg_id, txt, reply_markup=kb, thread_id=thread_id)
+
+    def _install_agent_pubkey(self, router_id: str, port: int, raw_text: str) -> tuple[bool, str]:
+        cleaned = raw_text.strip()
+        if cleaned.startswith("TUNNEL_PUBKEY:"):
+            cleaned = cleaned[len("TUNNEL_PUBKEY:") :].strip()
+        # Take first non-empty line in case user copied extra blank lines
+        lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+        if len(lines) != 1 or not SSH_PUBKEY_RE.match(lines[0]):
+            return False, "Неверный формат публичного SSH-ключа. Ожидается одна строка вида <code>ssh-ed25519 AAAA...</code>."
+        key_parts = lines[0].split()
+        pubkey_core = f"{key_parts[0]} {key_parts[1]}"
+
+        prov = self.cfg.raw.get("agent_provisioning") or {}
+        int_cfg = self.cfg.raw.get("integration") or {}
+        api_port = int(prov.get("api_port") or int_cfg.get("bind_port") or 21090)
+        ak_path = Path(str(prov.get("authorized_keys_path") or "/root/.ssh/authorized_keys"))
+        marker = f"wrtdesk-agent-{router_id}"
+        entry = (
+            f'restrict,port-forwarding,permitlisten="127.0.0.1:{port}",'
+            f'permitopen="127.0.0.1:{api_port}",command="/bin/false" {pubkey_core} {marker}'
+        )
+        try:
+            ak_path.parent.mkdir(parents=True, exist_ok=True)
+            existing = ak_path.read_text(encoding="utf-8").splitlines() if ak_path.exists() else []
+            filtered = [ln for ln in existing if not ln.rstrip().endswith(f" {marker}")]
+            filtered.append(entry)
+            tmp_path = ak_path.with_suffix(".wrtdesk.tmp")
+            tmp_path.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+            tmp_path.replace(ak_path)
+            return True, f"Ключ <code>{html.escape(marker)}</code> (порт <code>{port}</code>) установлен."
+        except Exception as e:
+            return False, f"Ошибка записи <code>{html.escape(str(ak_path))}</code>: {html.escape(str(e))}"
+
+    def _handle_pending_add_router(self, chat_id: int, uid: int, text: str) -> bool:
+        st = self._pending_add_router.get(uid)
+        if not st:
+            return False
+        if time.time() - float(st.get("ts") or 0) > 1800:
+            self._pending_add_router.pop(uid, None)
+            return False
+        stage = st.get("stage")
+        if stage == "await_id":
+            self._start_add_router_step2(chat_id, None, uid, text, None)
+            return True
+        if stage == "await_pubkey":
+            rid = str(st["router_id"])
+            port = int(st["port"])
+            ok, msg = self._install_agent_pubkey(rid, port, text)
+            self.storage.log_audit(uid, rid, "add_router_key", ok, msg[:200])
+            if not ok:
+                kb = {"inline_keyboard": [[{"text": "❌ Отмена", "callback_data": "adm:addcancel:0"}]]}
+                self.tg.send_msg(chat_id, f"❌ {msg}\n\nПопробуйте ещё раз или нажмите «Отмена».", reply_markup=kb)
+                return True
+            self._pending_add_router.pop(uid, None)
+            kb = {"inline_keyboard": [[{"text": "📡 Открыть парк", "callback_data": "adm:fleet:all"}, {"text": "🎛 В панель", "callback_data": "adm:menu:0"}]]}
+            self.tg.send_msg(
+                chat_id,
+                f"✅ {msg}\n\nТуннель роутера <code>{html.escape(rid)}</code> подключится автоматически в течение 10–15 секунд.",
+                reply_markup=kb,
+            )
+            return True
+        return False
 
     def _handle_fix_callback(self, cb_id: str, uid: int, chat_id: int, msg_id: int | None, thread_id: int | None, action: str, rid: str) -> None:
         if action == "auto":

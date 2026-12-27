@@ -440,3 +440,40 @@ class Storage:
             }
             for r in rows
         ]
+
+    def allocate_next_ssh_port(self, router_id: str, start: int = 20101, end: int = 20999) -> int:
+        with self._connect() as con:
+            existing = con.execute(
+                "SELECT ssh_port FROM managed_routers WHERE router_id=?",
+                (router_id,),
+            ).fetchone()
+            if existing and start <= int(existing[0] or 0) <= end:
+                return int(existing[0])
+            used = {
+                int(r[0])
+                for r in con.execute("SELECT ssh_port FROM managed_routers WHERE ssh_port IS NOT NULL").fetchall()
+            }
+        for port in range(int(start), int(end) + 1):
+            if port not in used:
+                return port
+        raise RuntimeError(f"Нет свободных портов в диапазоне {start}..{end}")
+
+    def reserve_managed_router(self, router_id: str, ssh_port: int, ssh_user: str = "root") -> None:
+        with self._connect() as con:
+            row = con.execute("SELECT 1 FROM managed_routers WHERE router_id=?", (router_id,)).fetchone()
+            if row:
+                con.execute(
+                    "UPDATE managed_routers SET ssh_port=?, ssh_user=? WHERE router_id=?",
+                    (int(ssh_port), ssh_user or "root", router_id),
+                )
+            else:
+                con.execute(
+                    """
+                    INSERT INTO managed_routers(
+                        router_id, name, ssh_host, ssh_port, ssh_user,
+                        model, release, uptime, temp, status_json, last_seen
+                    ) VALUES(?, ?, '127.0.0.1', ?, ?, 'OpenWrt', '—', 0, '—', '{}', 0)
+                    """,
+                    (router_id, router_id, int(ssh_port), ssh_user or "root"),
+                )
+            con.commit()

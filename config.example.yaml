@@ -51,6 +51,16 @@ ssh:
   command_timeout_sec: 20
   strict_host_key_checking: "accept-new"
 
+# Настройки мастера «➕ Добавить роутер» (/addrouter) — уникальный SSH-ключ на каждый роутер
+agent_provisioning:
+  server_host: ""                        # Внешний IP или домен этого сервера
+  server_user: "root"
+  server_ssh_port: 22
+  port_range_start: 20101
+  port_range_end: 20999
+  authorized_keys_path: "/root/.ssh/authorized_keys"
+  installer_base_url: "https://raw.githubusercontent.com/Blackorange0110/wrtdesk/main/agent"
+
 diagnostics:
   wifi_deauth_threshold: 15
   endpoints:

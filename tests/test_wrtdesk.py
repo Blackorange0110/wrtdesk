@@ -133,6 +133,62 @@ class WrtDeskTestSuite(unittest.TestCase):
             self.assertTrue(bot._is_problem_router(normal_down))
             self.assertTrue(bot._is_problem_router(mesh_off))
 
+    def test_add_router_flow_and_pubkey_security(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            ak_file = tdir / "authorized_keys"
+            cfg = AppConfig(
+                raw={
+                    "brand": {"name": "WrtDesk"},
+                    "telegram": {"admin_ids": [777]},
+                    "inventory": {"mode": "agent"},
+                    "integration": {"bind_port": 21090},
+                    "agent_provisioning": {
+                        "server_host": "203.0.113.10",
+                        "server_user": "root",
+                        "server_ssh_port": 22,
+                        "port_range_start": 20101,
+                        "port_range_end": 20110,
+                        "authorized_keys_path": str(ak_file),
+                    },
+                },
+                env={"BOT_TOKEN": "fake", "WRTDESK_AGENT_TOKEN": "tok-agent-1"},
+                messages=dict(DEFAULT_MESSAGES),
+                data_dir=tdir / "data",
+                config_path=tdir / "config.yaml",
+                tz=parse_tz("UTC+3"),
+            )
+            tg = FakeTelegram()
+            bot = WrtDeskBot(cfg, tg_client=tg)
+            # Occupy 20101
+            bot.storage.upsert_managed_router("existing-r1", ssh_port=20101)
+
+            # Start /addrouter office-ax3000 -> should allocate 20102
+            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/addrouter office-ax3000"})
+            self.assertIn("TUNNEL_PORT=20102", tg.sent[-1]["text"])
+            self.assertIn("SERVER_HOST=203.0.113.10", tg.sent[-1]["text"])
+
+            # Injection attempt must be rejected
+            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey1234567890; rm -rf /"})
+            self.assertIn("Неверный формат", tg.sent[-1]["text"])
+            self.assertFalse(ak_file.exists())
+
+            # Valid TUNNEL_PUBKEY line succeeds
+            valid_key = "TUNNEL_PUBKEY:ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey12345678901234567890 root@openwrt"
+            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": valid_key})
+            self.assertIn("установлен", tg.sent[-1]["text"])
+            lines = ak_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertTrue(lines[0].startswith('restrict,port-forwarding,permitlisten="127.0.0.1:20102",permitopen="127.0.0.1:21090",command="/bin/false" ssh-ed25519 '))
+            self.assertTrue(lines[0].endswith(" wrtdesk-agent-office-ax3000"))
+
+            # Re-installing same router replaces entry without duplicate
+            ok2, _ = bot._install_agent_pubkey("office-ax3000", 20102, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewKey98765432109876543210")
+            self.assertTrue(ok2)
+            lines2 = ak_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines2), 1)
+            self.assertIn("AAAAINewKey", lines2[0])
+
     def test_end_to_end_agent_yaml_and_http_header_subs(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
