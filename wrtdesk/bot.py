@@ -356,6 +356,14 @@ class WrtDeskBot:
             first, *rest = cmd_text.split(None, 1)
             cmd_text = first.split("@", 1)[0] + (" " + rest[0] if rest else "")
 
+        if cmd_text == "/whoami":
+            self.tg.send_msg(
+                chat_id,
+                f"🆔 Ваш Telegram ID: <code>{uid}</code>\nЧат ID: <code>{chat_id}</code>",
+                thread_id=thread_id,
+            )
+            return
+
         # 1. Admin commands
         if self.is_admin(uid) and (chat_type == "private" or chat_id == self.get_admin_group_id() or cmd_text.startswith("/init")):
             if self._handle_admin_command(chat_id, chat_type, uid, cmd_text, thread_id):
