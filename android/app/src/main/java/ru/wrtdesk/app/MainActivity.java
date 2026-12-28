@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         String tok = data.getQueryParameter("token");
         if (url != null && !url.trim().isEmpty() && tok != null && !tok.trim().isEmpty()) {
             api.saveConfig(url.trim(), tok.trim());
-            Toast.makeText(this, "✅ Подключение WrtDesk сохранено", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.t("✅ Подключение WrtDesk сохранено", "✅ WrtDesk connection saved"), Toast.LENGTH_SHORT).show();
             return true;
         }
         return false;
@@ -123,7 +123,7 @@ public class MainActivity extends Activity {
         titleBox.addView(title);
 
         subtitleView = new TextView(this);
-        subtitleView.setText("Управление парком OpenWrt");
+        subtitleView.setText(I18n.t("Управление парком OpenWrt", "OpenWrt Fleet Management"));
         subtitleView.setTextColor(UiKit.TEXT_SECONDARY);
         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         titleBox.addView(subtitleView);
@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
 
         // Search input
         searchInput = new EditText(this);
-        searchInput.setHint("🔍  Поиск роутера по имени или модели...");
+        searchInput.setHint(I18n.t("🔍  Поиск роутера по имени или модели...", "🔍  Search router by name or model..."));
         searchInput.setHintTextColor(UiKit.TEXT_SECONDARY);
         searchInput.setTextColor(UiKit.TEXT_PRIMARY);
         searchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -209,10 +209,10 @@ public class MainActivity extends Activity {
 
     private void renderSummary(int online, int offline, int problems, int owners) {
         summaryRow.removeAllViews();
-        addMetric(summaryRow, "Онлайн", String.valueOf(online), UiKit.ACCENT_GREEN, true);
-        addMetric(summaryRow, "Оффлайн", String.valueOf(offline), offline > 0 ? UiKit.ACCENT_RED : UiKit.TEXT_SECONDARY, true);
-        addMetric(summaryRow, "Внимание", String.valueOf(problems), problems > 0 ? UiKit.ACCENT_AMBER : UiKit.TEXT_SECONDARY, true);
-        addMetric(summaryRow, "Клиенты", String.valueOf(owners), UiKit.ACCENT_BLUE, false);
+        addMetric(summaryRow, I18n.t("Онлайн", "Online"), String.valueOf(online), UiKit.ACCENT_GREEN, true);
+        addMetric(summaryRow, I18n.t("Оффлайн", "Offline"), String.valueOf(offline), offline > 0 ? UiKit.ACCENT_RED : UiKit.TEXT_SECONDARY, true);
+        addMetric(summaryRow, I18n.t("Внимание", "Attention"), String.valueOf(problems), problems > 0 ? UiKit.ACCENT_AMBER : UiKit.TEXT_SECONDARY, true);
+        addMetric(summaryRow, I18n.t("Клиенты", "Clients"), String.valueOf(owners), UiKit.ACCENT_BLUE, false);
     }
 
     private void addMetric(LinearLayout row, String label, String val, int color, boolean gap) {
@@ -226,10 +226,10 @@ public class MainActivity extends Activity {
     private void renderFilters() {
         filterRow.removeAllViews();
         String[][] defs = {
-                {"all", "Все"},
-                {"on", "🟢 Онлайн"},
-                {"off", "🔴 Офф"},
-                {"prob", "⚠️ Сбои"}
+                {"all", I18n.t("Все", "All")},
+                {"on", I18n.t("🟢 Онлайн", "🟢 Online")},
+                {"off", I18n.t("🔴 Офф", "🔴 Off")},
+                {"prob", I18n.t("⚠️ Сбои", "⚠️ Issues")}
         };
         for (int i = 0; i < defs.length; i++) {
             final String key = defs[i][0];
@@ -253,7 +253,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshFleet() {
-        subtitleView.setText("⏳ Обновляю парк...");
+        subtitleView.setText(I18n.t("⏳ Обновляю парк...", "⏳ Refreshing fleet..."));
         exec.execute(() -> {
             try {
                 JSONObject data = api.getFleet();
@@ -277,16 +277,16 @@ public class MainActivity extends Activity {
                                 summary.optInt("owners"));
                     }
                     String now = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-                    subtitleView.setText("🟢 " + brand + " · обновлено в " + now);
+                    subtitleView.setText("🟢 " + brand + I18n.t(" · обновлено в ", " · updated ") + now);
                     renderRouters();
                 });
             } catch (Exception e) {
                 mainHandler.post(() -> {
-                    subtitleView.setText("🔴 Нет связи с сервером");
+                    subtitleView.setText(I18n.t("🔴 Нет связи с сервером", "🔴 Server unreachable"));
                     if (allRouters.isEmpty()) {
                         showOfflineCard(e.getMessage());
                     } else {
-                        Toast.makeText(this, "Не удалось обновить: проверьте Tailscale", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, I18n.t("Не удалось обновить: проверьте соединение", "Refresh failed: check connection"), Toast.LENGTH_SHORT).show();
                     }
                 });
             }
@@ -311,7 +311,7 @@ public class MainActivity extends Activity {
         card.addView(ico);
 
         TextView head = new TextView(this);
-        head.setText("Нет связи с сервером WrtDesk");
+        head.setText(I18n.t("Нет связи с сервером WrtDesk", "Cannot reach WrtDesk server"));
         head.setTextColor(UiKit.TEXT_PRIMARY);
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         head.setTypeface(null, Typeface.BOLD);
@@ -319,7 +319,7 @@ public class MainActivity extends Activity {
         card.addView(head);
 
         TextView desc = new TextView(this);
-        desc.setText("Включите Tailscale на телефоне или проверьте адрес сервера в настройках.");
+        desc.setText(I18n.t("Проверьте интернет или адрес сервера в настройках.", "Check internet connection or server URL in settings."));
         desc.setTextColor(UiKit.TEXT_SECONDARY);
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         desc.setGravity(Gravity.CENTER);
@@ -332,14 +332,14 @@ public class MainActivity extends Activity {
         brp.topMargin = UiKit.dp(this, 16);
         btnRow.setLayoutParams(brp);
 
-        TextView bRetry = UiKit.pillButton(this, "🔄 Повторить", Color.parseColor("#0F3D2E"), UiKit.ACCENT_GREEN);
+        TextView bRetry = UiKit.pillButton(this, I18n.t("🔄 Повторить", "🔄 Retry"), Color.parseColor("#0F3D2E"), UiKit.ACCENT_GREEN);
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         p1.rightMargin = UiKit.dp(this, 8);
         bRetry.setLayoutParams(p1);
         bRetry.setOnClickListener(v -> refreshFleet());
         btnRow.addView(bRetry);
 
-        TextView bCfg = UiKit.pillButton(this, "⚙️ Настройки", UiKit.CHIP_BG, UiKit.TEXT_PRIMARY);
+        TextView bCfg = UiKit.pillButton(this, I18n.t("⚙️ Настройки", "⚙️ Settings"), UiKit.CHIP_BG, UiKit.TEXT_PRIMARY);
         bCfg.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         bCfg.setOnClickListener(v -> showSettingsDialog(false));
         btnRow.addView(bCfg);

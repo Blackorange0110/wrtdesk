@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..http_client import HttpClient
+from ..i18n import tr
 from . import BaseSubProvider, SubInfo
 
 
@@ -31,7 +32,7 @@ class HttpHeaderSubProvider(BaseSubProvider):
             return sub_ref
         if self.url_template:
             return self.url_template.replace("{sub_ref}", sub_ref)
-        raise ValueError("sub_ref не является URL и subscriptions.http_header.url_template не задан")
+        raise ValueError(tr("sub_ref не является URL и subscriptions.http_header.url_template не задан"))
 
     def fetch(self, sub_ref: str, client_name: str = "") -> SubInfo:
         try:
@@ -48,7 +49,7 @@ class HttpHeaderSubProvider(BaseSubProvider):
                 )
                 hdr = resp.header("subscription-userinfo", "")
             if not hdr:
-                return SubInfo(ok=False, provider=self.name, client_name=client_name, error=f"Заголовок Subscription-Userinfo пуст (HTTP {resp.status})")
+                return SubInfo(ok=False, provider=self.name, client_name=client_name, error=tr("Заголовок Subscription-Userinfo пуст (HTTP {status})", status=resp.status))
             vals = parse_userinfo_header(hdr)
             return SubInfo(
                 ok=True,

@@ -9,6 +9,8 @@ from datetime import timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .i18n import normalize_lang, set_language, tr
+
 try:
     import yaml  # type: ignore
 except ImportError:
@@ -24,7 +26,7 @@ def _load_structured(path: Path) -> Any:
     try:
         return json.loads(text)
     except Exception as e:
-        raise RuntimeError(f"Для чтения {path.name} установите PyYAML или используйте формат .json") from e
+        raise RuntimeError(f"Install PyYAML or use .json format to read {path.name}") from e
 
 ROUTER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,43}$")
 
@@ -37,6 +39,21 @@ DEFAULT_MESSAGES: dict[str, str] = {
     "broadcast_prefix": "📢 <b>Сообщение от {brand}:</b>",
     "billing_unbound": "💳 <b>Подписка роутера <code>{router_id}</code></b>\n\nДанные о подписке не привязаны — уточните у мастера ({support_handle}).",
 }
+
+
+DEFAULT_MESSAGES_EN: dict[str, str] = {
+    "welcome_unbound": "👋 Hello! To link your {brand} router, open the personal link you received from your technician.",
+    "welcome_bound": "✅ Router <b><code>{router_id}</code></b> has been linked to your account!\n\nChoose an action below:",
+    "support_prompt": "✍️ Describe your problem in the chat — I'll forward it to the technician together with router diagnostics.",
+    "support_forwarded": "✅ Message sent to the technician. The reply will arrive right here.",
+    "admin_reply_prefix": "👨‍💻 <b>Technician reply ({router_id}):</b>",
+    "broadcast_prefix": "📢 <b>Message from {brand}:</b>",
+    "billing_unbound": "💳 <b>Subscription for router <code>{router_id}</code></b>\n\nNo subscription data is linked — please ask your technician ({support_handle}).",
+}
+
+
+def default_messages(lang: str) -> dict[str, str]:
+    return dict(DEFAULT_MESSAGES_EN if normalize_lang(lang) == "en" else DEFAULT_MESSAGES)
 
 
 def is_valid_router_id(router_id: str) -> bool:
@@ -109,7 +126,11 @@ class AppConfig:
 
     @property
     def support_handle(self) -> str:
-        return str(self.raw.get("brand", {}).get("support_handle") or "мастеру")
+        return str(self.raw.get("brand", {}).get("support_handle") or tr("мастеру"))
+
+    @property
+    def language(self) -> str:
+        return normalize_lang(self.env.get("WRTDESK_LANG") or self.raw.get("language") or "ru")
 
     @property
     def billing_url(self) -> str:
@@ -162,7 +183,7 @@ class AppConfig:
         return self.data_dir / "heartbeat.ts"
 
     def msg(self, key: str, **kwargs: Any) -> str:
-        tmpl = self.messages.get(key) or DEFAULT_MESSAGES.get(key, "")
+        tmpl = self.messages.get(key) or default_messages(self.language).get(key, "")
         ctx = {
             "brand": self.brand_name,
             "support_handle": self.support_handle,
@@ -188,8 +209,10 @@ def load_config(
         if v != "":
             merged_env[k] = v
 
+    lang = set_language(merged_env.get("WRTDESK_LANG") or raw.get("language") or "ru")
+
     msg_p = Path(messages_path or os.environ.get("WRTDESK_MESSAGES", "messages.yaml"))
-    msgs = dict(DEFAULT_MESSAGES)
+    msgs = default_messages(lang)
     if msg_p.exists():
         loaded = _load_structured(msg_p) or {}
         if isinstance(loaded, dict):

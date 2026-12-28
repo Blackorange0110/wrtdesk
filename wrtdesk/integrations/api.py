@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..config import is_valid_router_id
 from ..http_client import HttpClient
+from ..i18n import tr
 from .web_remote import (
     LUCI_COOKIE_NAME,
     LUCI_SESSION_TTL,
@@ -193,8 +194,8 @@ class IntegrationApiServer:
                 if not remote.validate_luci_cookie(cookie_hdr, rid):
                     msg = (
                         "<html><body style='background:#070B14;color:#F1F5F9;font-family:sans-serif;padding:40px;text-align:center'>"
-                        "<h2>🔒 Сессия LuCI истекла</h2>"
-                        "<p style='color:#94A3B8'>Откройте роутер заново через веб-панель WrtDesk (кнопка «⚙️ Админка LuCI»).</p>"
+                        f"<h2>🔒 {tr('Сессия LuCI истекла')}</h2>"
+                        f"<p style='color:#94A3B8'>{tr('Откройте роутер заново через веб-панель WrtDesk (кнопка «⚙️ Админка LuCI»).')}</p>"
                         "</body></html>"
                     ).encode("utf-8")
                     self._send_raw(401, msg, "text/html; charset=utf-8")

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..config import AppConfig
+from ..i18n import tr
 
 
 @dataclass
@@ -39,7 +40,7 @@ class SubscriptionManager:
         pname = (provider or self.default_provider or "http_header").lower()
         prov = self.providers.get(pname)
         if not prov:
-            return SubInfo(ok=False, provider=pname, client_name=client_name, error=f"Провайдер '{pname}' не включён")
+            return SubInfo(ok=False, provider=pname, client_name=client_name, error=tr("Провайдер '{name}' не включён", name=pname))
         return prov.fetch(sub_ref, client_name=client_name)
 
 

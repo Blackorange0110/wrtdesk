@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Iterator
 
+from .i18n import tr
+
 
 def hash_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -456,7 +458,7 @@ class Storage:
         for port in range(int(start), int(end) + 1):
             if port not in used:
                 return port
-        raise RuntimeError(f"Нет свободных портов в диапазоне {start}..{end}")
+        raise RuntimeError(tr("Нет свободных портов в диапазоне {start}..{end}", start=start, end=end))
 
     def reserve_managed_router(self, router_id: str, ssh_port: int, ssh_user: str = "root") -> None:
         with self._connect() as con:
@@ -481,7 +483,7 @@ class Storage:
     def rebind_router(self, old_id: str, new_id: str) -> dict[str, Any]:
         """Atomically move owners and subscriptions from old_id to new_id in one transaction."""
         if not old_id or not new_id or old_id == new_id:
-            return {"ok": False, "error": "Укажите два разных router_id."}
+            return {"ok": False, "error": tr("Укажите два разных router_id.")}
         with self._connect() as con:
             try:
                 con.execute("BEGIN IMMEDIATE")
@@ -496,7 +498,7 @@ class Storage:
                 old_ext = con.execute("SELECT 1 FROM external_subs WHERE router_id=?", (old_id,)).fetchone()
                 if not old_owners and not old_sub and not old_ext:
                     con.execute("ROLLBACK")
-                    return {"ok": False, "error": f"На {old_id} нет привязанных клиентов и подписок."}
+                    return {"ok": False, "error": tr("На {old_id} нет привязанных клиентов и подписок.", old_id=old_id)}
 
                 new_owners = con.execute("SELECT 1 FROM router_owners WHERE router_id=?", (new_id,)).fetchone()
                 new_sub = con.execute("SELECT 1 FROM router_subs WHERE router_id=?", (new_id,)).fetchone()
@@ -505,7 +507,7 @@ class Storage:
                     con.execute("ROLLBACK")
                     return {
                         "ok": False,
-                        "error": f"На целевом роутере {new_id} уже есть привязанный клиент или подписка. Сначала отвяжите его.",
+                        "error": tr("На целевом роутере {new_id} уже есть привязанный клиент или подписка. Сначала отвяжите его.", new_id=new_id),
                     }
 
                 con.execute("UPDATE router_owners SET router_id=? WHERE router_id=?", (new_id, old_id))

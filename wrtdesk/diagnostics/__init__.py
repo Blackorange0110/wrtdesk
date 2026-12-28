@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import AppConfig, is_valid_router_id
+from ..i18n import tr
 from ..inventory import CompositeInventory, RouterRecord
 
 SAFE_URL_RE = re.compile(r"^https?://[A-Za-z0-9._:/?#\[\]@!$&'()*+,;=%-]+$")
@@ -40,7 +41,7 @@ class DiagnosticEngine:
 
     def _ssh_exec(self, router: RouterRecord, script: str, timeout: int = 20) -> tuple[bool, str]:
         if not router.host or not router.port:
-            return False, "Не заданы SSH host/port роутера"
+            return False, tr("Не заданы SSH host/port роутера")
         ssh_key = router.ssh_key or str(self.ssh_cfg.get("default_key") or "")
         strict = str(self.ssh_cfg.get("strict_host_key_checking") or "accept-new")
         conn_timeout = int(self.ssh_cfg.get("connect_timeout_sec", 6))
@@ -64,15 +65,15 @@ class DiagnosticEngine:
                 return False, err or f"exit {proc.returncode}"
             return proc.returncode == 0, out or err
         except subprocess.TimeoutExpired:
-            return False, "Таймаут подключения к роутеру"
+            return False, tr("Таймаут подключения к роутеру")
         except FileNotFoundError:
-            return False, "Не найден бинарник ssh (openssh-client)"
+            return False, tr("Не найден бинарник ssh (openssh-client)")
         except Exception as e:
             return False, str(e)
 
     def _ssh_exec_bytes(self, router: RouterRecord, script: str, timeout: int = 35) -> tuple[bool, bytes, str]:
         if not router.host or not router.port:
-            return False, b"", "Не заданы SSH host/port роутера"
+            return False, b"", tr("Не заданы SSH host/port роутера")
         ssh_key = router.ssh_key or str(self.ssh_cfg.get("default_key") or "")
         strict = str(self.ssh_cfg.get("strict_host_key_checking") or "accept-new")
         conn_timeout = int(self.ssh_cfg.get("connect_timeout_sec", 6))
@@ -95,28 +96,28 @@ class DiagnosticEngine:
                 return False, b"", err or f"exit {proc.returncode}"
             return True, proc.stdout or b"", err
         except subprocess.TimeoutExpired:
-            return False, b"", "Таймаут снятия бэкапа с роутера"
+            return False, b"", tr("Таймаут снятия бэкапа с роутера")
         except FileNotFoundError:
-            return False, b"", "Не найден бинарник ssh (openssh-client)"
+            return False, b"", tr("Не найден бинарник ssh (openssh-client)")
         except Exception as e:
             return False, b"", str(e)
 
     def backup_router(self, router_id: str, backup_root: Path, *, keep: int = 5) -> tuple[bool, Path | None, str]:
         if not is_valid_router_id(router_id):
-            return False, None, "Некорректный ID роутера"
+            return False, None, tr("Некорректный ID роутера")
         router = self.inventory.get_router(router_id)
         if not router:
-            return False, None, "Роутер не найден в инвентаре"
+            return False, None, tr("Роутер не найден в инвентаре")
         ok, raw, err = self._ssh_exec_bytes(router, "sysupgrade -b -", timeout=40)
         if not ok:
-            return False, None, f"Ошибка sysupgrade -b: {err}"
+            return False, None, tr("Ошибка sysupgrade -b: {err}", err=err)
         if len(raw) < 32:
-            return False, None, "Получен пустой архив бэкапа"
+            return False, None, tr("Получен пустой архив бэкапа")
         try:
             with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
                 members = tf.getnames()
         except Exception as e:
-            return False, None, f"Архив повреждён (невалидный tar.gz): {e}"
+            return False, None, tr("Архив повреждён (невалидный tar.gz): {err}", err=e)
 
         rdir = Path(backup_root) / router_id
         rdir.mkdir(parents=True, exist_ok=True)
@@ -138,7 +139,7 @@ class DiagnosticEngine:
                 pass
 
         kb = max(1, round(len(raw) / 1024))
-        return True, out_path, f"Бэкап {out_path.name} ({kb} КБ, {len(members)} файлов)"
+        return True, out_path, tr("Бэкап {name} ({kb} КБ, {files} файлов)", name=out_path.name, kb=kb, files=len(members))
 
     def get_latest_backup(self, router_id: str, backup_root: Path) -> Path | None:
         if not is_valid_router_id(router_id):
@@ -151,10 +152,10 @@ class DiagnosticEngine:
 
     def _run_remote(self, router_id: str, action: str, script: str, *, timeout: int = 20, **_: Any) -> tuple[bool, str]:
         if not is_valid_router_id(router_id):
-            return False, "Некорректный ID роутера"
+            return False, tr("Некорректный ID роутера")
         router = self.inventory.get_router(router_id)
         if not router:
-            return False, "Роутер не найден в инвентаре"
+            return False, tr("Роутер не найден в инвентаре")
         return self._ssh_exec(router, script, timeout=timeout)
 
     def _endpoints(self) -> list[tuple[str, str]]:
@@ -222,17 +223,20 @@ class DiagnosticEngine:
             return False, out
         kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
         s0, s1 = kv.get("S0", "—"), kv.get("S1", "—")
-        msg = (
-            f"📶 <b>Сети Wi-Fi роутера <code>{html.escape(router_id)}</code>:</b>\n\n"
-            f"• <b>2.4 GHz:</b> <code>{html.escape(s0)}</code> — лучше добивает через стены и в дальние комнаты.\n"
-            f"• <b>5 GHz:</b> <code>{html.escape(s1)}</code> — максимальная скорость рядом с роутером.\n\n"
-            f"💡 Пароль одинаковый для обеих сетей. Если в дальней комнате «прыгает» Wi-Fi — подключитесь к 2.4 GHz."
+        msg = tr(
+            "📶 <b>Сети Wi-Fi роутера <code>{rid}</code>:</b>\n\n"
+            "• <b>2.4 GHz:</b> <code>{s0}</code> — лучше добивает через стены и в дальние комнаты.\n"
+            "• <b>5 GHz:</b> <code>{s1}</code> — максимальная скорость рядом с роутером.\n\n"
+            "💡 Пароль одинаковый для обеих сетей. Если в дальней комнате «прыгает» Wi-Fi — подключитесь к 2.4 GHz.",
+            rid=html.escape(router_id),
+            s0=html.escape(s0),
+            s1=html.escape(s1),
         )
         return True, msg
 
     def repair_podkop(self, router_id: str) -> tuple[bool, str]:
         if "podkop" not in self.enabled_actions:
-            return False, "Модуль маршрутизации (Podkop/Tachyon) отключён в конфигурации."
+            return False, tr("Модуль маршрутизации (Podkop/Tachyon) отключён в конфигурации.")
         script = (
             "if command -v tachyon >/dev/null 2>&1; then "
             "  if [ -x /etc/init.d/tachyon ] && grep -q 'reload_service' /etc/init.d/tachyon 2>/dev/null; then "
@@ -254,12 +258,21 @@ class DiagnosticEngine:
     def update_lists(self, router_id: str) -> tuple[bool, str]:
         script = (
             "if command -v tachyon >/dev/null 2>&1; then "
-            "  (tachyon list_update </dev/null >/dev/null 2>&1 || /etc/init.d/tachyon reload </dev/null >/dev/null 2>&1) && echo 'Tachyon: списки обновлены'; "
+            "  (tachyon list_update </dev/null >/dev/null 2>&1 || /etc/init.d/tachyon reload </dev/null >/dev/null 2>&1) && echo 'TACHYON_OK'; "
             "elif command -v podkop >/dev/null 2>&1; then "
-            "  podkop list_update </dev/null >/dev/null 2>&1 && echo 'Podkop: списки обновлены'; "
-            "else echo 'На роутере не найден Tachyon или Podkop'; exit 1; fi"
+            "  podkop list_update </dev/null >/dev/null 2>&1 && echo 'PODKOP_OK'; "
+            "else echo 'NO_ENGINE'; exit 1; fi"
         )
-        return self._run_remote(router_id, "list_update", script, timeout=75)
+        ok, out = self._run_remote(router_id, "list_update", script, timeout=75)
+        if not ok:
+            if "NO_ENGINE" in out:
+                return False, tr("На роутере не найден Tachyon или Podkop")
+            return False, out
+        if "TACHYON_OK" in out:
+            return True, tr("Tachyon: списки обновлены")
+        if "PODKOP_OK" in out:
+            return True, tr("Podkop: списки обновлены")
+        return True, out
 
     def get_proxy_nodes(self, router_id: str) -> tuple[bool, str]:
         script = (
@@ -278,12 +291,12 @@ class DiagnosticEngine:
         )
         ok, raw = self._run_remote(router_id, "proxy_nodes", script, timeout=12)
         if not ok or not raw or raw.startswith("NO_CLASH_API"):
-            return False, "Clash API (:9090) не включён на этом роутере (yacd/dashboard отключён)."
+            return False, tr("Clash API (:9090) не включён на этом роутере (yacd/dashboard отключён).")
         try:
             data = json.loads(raw)
             proxies = data.get("proxies") or {}
         except Exception as e:
-            return False, f"Ошибка разбора Clash API: {e}"
+            return False, tr("Ошибка разбора Clash API: {err}", err=e)
 
         groups: list[str] = []
         for name, info in sorted(proxies.items()):
@@ -303,14 +316,14 @@ class DiagnosticEngine:
                     delay_txt = f" ({int(d_ms)} ms)"
             groups.append(f"• {name} [{ptype}] → {now}{delay_txt}")
         if not groups:
-            return True, "Clash API активен, но активных прокси-групп (URLTest/Selector) не найдено."
-        return True, f"🌐 Прокси-группы ({router_id}):\n" + "\n".join(groups[:25])
+            return True, tr("Clash API активен, но активных прокси-групп (URLTest/Selector) не найдено.")
+        return True, tr("🌐 Прокси-группы ({rid}):\n", rid=router_id) + "\n".join(groups[:25])
 
     def switch_proxy_node(self, router_id: str, group: str, node: str) -> tuple[bool, str]:
         grp = (group or "").strip()
         nd = (node or "").strip()
         if not grp or not nd or "\n" in grp or "\n" in nd or len(grp) > 120 or len(nd) > 160:
-            return False, "Некорректное имя группы или узла."
+            return False, tr("Некорректное имя группы или узла.")
         import urllib.parse
         enc_grp = urllib.parse.quote(grp, safe="")
         payload_json = json.dumps({"name": nd}, ensure_ascii=False).replace("'", "'\"'\"'")
@@ -331,13 +344,13 @@ class DiagnosticEngine:
         )
         ok, out = self._run_remote(router_id, "proxy_switch", script, timeout=12)
         if ok and "SWITCHED:" in out:
-            return True, f"✅ Группа {grp} переключена на: {nd}"
-        return False, f"Не удалось переключить {grp} → {nd}: {out}"
+            return True, tr("✅ Группа {grp} переключена на: {nd}", grp=grp, nd=nd)
+        return False, tr("Не удалось переключить {grp} → {nd}: {out}", grp=grp, nd=nd, out=out)
 
     def check_domain_route(self, router_id: str, domain: str) -> tuple[bool, str]:
         dom = (domain or "").strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0].split(":")[0]
         if not SAFE_DOMAIN_RE.match(dom):
-            return False, "Некорректный домен. Пример: youtube.com или sber.ru"
+            return False, tr("Некорректный домен. Пример: youtube.com или sber.ru")
         script = (
             f"ip=$(nslookup -type=A '{dom}' 127.0.0.1 2>/dev/null | awk '/^Address:/ && $2 !~ /^127\\.0\\.0\\.1/ && $2 !~ /:53$/{{print $2; exit}}'); "
             f"if [ -z \"$ip\" ]; then ip=$(nslookup '{dom}' 127.0.0.1 2>/dev/null | awk '/Address/ && !/127\\.0\\.0\\.1/ && !/#53/ && !/:53/{{print $NF; exit}}'); fi; "
@@ -346,7 +359,7 @@ class DiagnosticEngine:
         )
         ok, out = self._run_remote(router_id, "route_check", script, timeout=15)
         if not ok:
-            return False, f"Ошибка проверки на {router_id}: {out}"
+            return False, tr("Ошибка проверки на {rid}: {out}", rid=router_id, out=out)
         ip_val, http_val = "", ""
         for ln in out.splitlines():
             if ln.startswith("IP="):
@@ -354,12 +367,14 @@ class DiagnosticEngine:
             elif ln.startswith("HTTP="):
                 http_val = ln[5:].strip()
         is_fakeip = ip_val.startswith("198.18.") or ip_val.startswith("198.19.")
-        route_txt = "🔀 Через прокси (FakeIP)" if is_fakeip else ("➡️ Напрямую (Direct)" if ip_val else "❓ Не удалось разрешить DNS")
-        return True, (
-            f"🧭 Маршрут {dom} ({router_id}):\n"
-            f"• DNS IP: {ip_val or '—'}\n"
-            f"• Маршрут: {route_txt}\n"
-            f"• HTTPS с роутера: {http_val or '—'}"
+        route_txt = tr("🔀 Через прокси (FakeIP)") if is_fakeip else (tr("➡️ Напрямую (Direct)") if ip_val else tr("❓ Не удалось разрешить DNS"))
+        return True, tr(
+            "🧭 Маршрут {dom} ({rid}):\n• DNS IP: {ip}\n• Маршрут: {route}\n• HTTPS с роутера: {http}",
+            dom=dom,
+            rid=router_id,
+            ip=ip_val or "—",
+            route=route_txt,
+            http=http_val or "—",
         )
 
     def get_global_check(self, router_id: str) -> tuple[bool, str]:
@@ -381,7 +396,7 @@ class DiagnosticEngine:
         )
         ok, out = self._run_remote(router_id, "global_check", script, timeout=15)
         if not ok:
-            return False, f"Ошибка Global Check: {out}"
+            return False, tr("Ошибка Global Check: {out}", out=out)
         kv = {}
         for ln in out.splitlines():
             if "=" in ln:
@@ -389,20 +404,23 @@ class DiagnosticEngine:
                 kv[k.strip()] = v.strip()
         core_ico = "✅" if kv.get("CORE") == "UP" else "❌"
         fip_ico = "✅" if kv.get("FAKEIP", "no") != "no" else "⚠️"
-        return True, (
-            f"🩺 Global Check ({router_id})\n"
-            f"• Движок: {kv.get('ENG', '—')}\n"
-            f"• Ядро: {core_ico} {kv.get('CORE', '—')}\n"
-            f"• FakeIP (youtube.com): {fip_ico} {kv.get('FAKEIP', '—')}\n"
-            f"• NFT таблицы: {kv.get('NFT', '—')}\n"
-            f"• Ресурсы: {kv.get('RAM', '—')}"
+        return True, tr(
+            "🩺 Global Check ({rid})\n• Движок: {eng}\n• Ядро: {c_ico} {core}\n• FakeIP (youtube.com): {f_ico} {fip}\n• NFT таблицы: {nft}\n• Ресурсы: {ram}",
+            rid=router_id,
+            eng=kv.get("ENG", "—"),
+            c_ico=core_ico,
+            core=kv.get("CORE", "—"),
+            f_ico=fip_ico,
+            fip=kv.get("FAKEIP", "—"),
+            nft=kv.get("NFT", "—"),
+            ram=kv.get("RAM", "—"),
         )
 
     def repair_split5g(self, router_id: str) -> tuple[bool, str]:
         if "split5g" not in self.enabled_actions:
-            return False, "Модуль split5g отключён в конфигурации."
+            return False, tr("Модуль split5g отключён в конфигурации.")
         if "mesh" in router_id.lower():
-            return False, "Запрещено: mesh-узлы нельзя менять автоматически."
+            return False, tr("Запрещено: mesh-узлы нельзя менять автоматически.")
         script = (
             "if uci show wireless 2>/dev/null | grep -q \"mode='mesh'\"; then echo 'BLOCKED_MESH'; exit 1; fi; "
             "s1=$(uci -q get wireless.default_radio1.ssid || echo ''); "
@@ -416,7 +434,7 @@ class DiagnosticEngine:
 
     def repair_dns(self, router_id: str) -> tuple[bool, str]:
         if "dns" not in self.enabled_actions:
-            return False, "Модуль dns отключён в конфигурации."
+            return False, tr("Модуль dns отключён в конфигурации.")
         return self._run_remote(
             router_id,
             "dns_restart",
@@ -426,7 +444,7 @@ class DiagnosticEngine:
 
     def get_router_logs(self, router_id: str) -> tuple[bool, str]:
         script = (
-            "mem=$(free -m 2>/dev/null | awk '/Mem:/{printf \"%s/%s MB (свободно %s MB)\", $3, $2, $7}'); "
+            "mem=$(free -m 2>/dev/null | awk '/Mem:/{printf \"%s/%s MB (free %s MB)\", $3, $2, $7}'); "
             "ov=$(df -h /overlay 2>/dev/null | awk 'NR==2{printf \"%s/%s (%s)\", $3, $2, $5}'); "
             "la=$(awk '{print $1, $2, $3}' /proc/loadavg 2>/dev/null || echo '—'); "
             "logs=$(logread 2>/dev/null | grep -iE 'error|warn|fail|crit|sing-box|podkop|dnsmasq|deauth|oom' | tail -n 12); "
@@ -443,7 +461,7 @@ class DiagnosticEngine:
     def auto_repair(self, router_id: str) -> tuple[bool, str]:
         d = self.run_vpn_check(router_id)
         if not d.get("ok"):
-            return False, f"❌ Нет связи с <code>{html.escape(router_id)}</code> — автопочинка невозможна."
+            return False, tr("❌ Нет связи с <code>{rid}</code> — автопочинка невозможна.", rid=html.escape(router_id))
         actions: list[str] = []
 
         try:
@@ -460,7 +478,7 @@ class DiagnosticEngine:
             )
             if ok_w and "SAME" in w_out:
                 ok, out = self.repair_split5g(router_id)
-                actions.append(f"{'✅' if ok else '❌'} Разделение 5G: <code>{html.escape(out)}</code>")
+                actions.append(tr("{ico} Разделение 5G: <code>{out}</code>", ico="✅" if ok else "❌", out=html.escape(out)))
 
         eps = d.get("endpoints") or []
         all_ok = all(ep.get("ok") for ep in eps) if eps else True
@@ -477,21 +495,21 @@ class DiagnosticEngine:
                 d = self.run_vpn_check(router_id)
 
         if not actions:
-            return True, f"✅ <b>Автопочинка <code>{html.escape(router_id)}</code>:</b> проблем не обнаружено.\n\n{format_diag_report(router_id, d)}"
-        return True, f"🛠 <b>Автопочинка <code>{html.escape(router_id)}</code> завершена:</b>\n" + "\n".join(actions) + "\n\n" + format_diag_report(router_id, d)
+            return True, tr("✅ <b>Автопочинка <code>{rid}</code>:</b> проблем не обнаружено.\n\n", rid=html.escape(router_id)) + format_diag_report(router_id, d)
+        return True, tr("🛠 <b>Автопочинка <code>{rid}</code> завершена:</b>\n", rid=html.escape(router_id)) + "\n".join(actions) + "\n\n" + format_diag_report(router_id, d)
 
 
 def format_diag_report(router_id: str, d: dict[str, Any]) -> str:
     if not d.get("ok"):
-        return f"❌ Нет связи с <code>{html.escape(router_id)}</code>: <code>{html.escape(str(d.get('raw', '')))[:200]}</code>"
-    lines = [f"🔍 <b>Диагностика <code>{html.escape(router_id)}</code></b>"]
+        return tr("❌ Нет связи с <code>{rid}</code>: <code>{raw}</code>", rid=html.escape(router_id), raw=html.escape(str(d.get("raw", "")))[:200])
+    lines = [tr("🔍 <b>Диагностика <code>{rid}</code></b>", rid=html.escape(router_id))]
     for ep in d.get("endpoints") or []:
         lines.append(f"• {html.escape(ep['name'])}: <code>{html.escape(ep['result'])}</code>")
-    ts = d.get("TS") or "нет tailscale0"
+    ts = d.get("TS") or tr("нет tailscale0")
     wh = d.get("WHITS", "0")
     lines.append(f"• Tailnet: <code>{html.escape(str(ts))}</code>")
-    lines.append(f"• Wi-Fi deauth/prune в логе: <code>{html.escape(str(wh))}</code>")
+    lines.append(tr("• Wi-Fi deauth/prune в логе: <code>{wh}</code>", wh=html.escape(str(wh))))
     serr = str(d.get("SERR") or "")[:240]
     if serr:
-        lines.append(f"• Ошибки sing-box:\n<code>{html.escape(serr)}</code>")
+        lines.append(tr("• Ошибки sing-box:\n<code>{serr}</code>", serr=html.escape(serr)))
     return "\n".join(lines)

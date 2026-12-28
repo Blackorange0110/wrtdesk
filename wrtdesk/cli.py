@@ -12,6 +12,7 @@ from pathlib import Path
 from . import __version__
 from .bot import WrtDeskBot
 from .config import load_config
+from .i18n import tr
 from .inventory import build_inventory
 from .subscriptions import build_subscriptions
 from .telegram_api import TelegramClient
@@ -28,8 +29,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(f"[{'OK' if ok else 'FAIL'}] {name}: {detail}")
 
     report(cfg.config_path.exists(), "config.yaml", str(cfg.config_path))
-    report(bool(cfg.bot_token), "BOT_TOKEN", "задан" if cfg.bot_token else "не задан в .env")
-    report(bool(cfg.admin_ids), "admin_ids", str(sorted(cfg.admin_ids)) if cfg.admin_ids else "не задан ни один админ")
+    report(bool(cfg.bot_token), "BOT_TOKEN", tr("задан") if cfg.bot_token else tr("не задан в .env"))
+    report(bool(cfg.admin_ids), "admin_ids", str(sorted(cfg.admin_ids)) if cfg.admin_ids else tr("не задан ни один админ"))
 
     bot_id = 0
     if cfg.bot_token:
@@ -44,7 +45,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     from .storage import Storage
     inv = build_inventory(cfg, storage=Storage(cfg.db_path))
     if not inv.providers:
-        report(False, "Inventory", "не включён ни один провайдер (agent / yaml)")
+        report(False, "Inventory", tr("не включён ни один провайдер (agent / yaml)"))
     for p in inv.providers:
         p_ok, p_msg = p.healthcheck()
         report(p_ok, f"Inventory:{p.name}", p_msg)
@@ -62,7 +63,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             safe_perm = (mode & 0o077) == 0 or os.name == "nt"
             report(safe_perm, "SSH key", f"{ssh_key} (mode={oct(mode)})")
         else:
-            report(False, "SSH key", f"файл не найден: {ssh_key}")
+            report(False, "SSH key", tr("файл не найден: {path}", path=ssh_key))
 
     return 0 if ok_all else 1
 
@@ -99,7 +100,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             print(f"Created {dst}")
         elif dst.exists():
             print(f"Exists  {dst} (skipped)")
-    print("Готово. Заполните .env и config/config.yaml, затем запустите: python -m wrtdesk.cli doctor")
+    print(tr("Готово. Заполните .env и config/config.yaml, затем запустите: python -m wrtdesk.cli doctor"))
     return 0
 
 
@@ -119,11 +120,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--data-dir", default=None)
 
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("run", help="Запустить Telegram-бота").set_defaults(func=cmd_run)
-    sub.add_parser("doctor", help="Самопроверка конфигурации и подключений").set_defaults(func=cmd_doctor)
-    sub.add_parser("healthcheck", help="Docker healthcheck по heartbeat").set_defaults(func=cmd_healthcheck)
+    sub.add_parser("run", help=tr("Запустить Telegram-бота")).set_defaults(func=cmd_run)
+    sub.add_parser("doctor", help=tr("Самопроверка конфигурации и подключений")).set_defaults(func=cmd_doctor)
+    sub.add_parser("healthcheck", help=tr("Docker healthcheck по heartbeat")).set_defaults(func=cmd_healthcheck)
 
-    p_init = sub.add_parser("init", help="Создать стартовые конфиги")
+    p_init = sub.add_parser("init", help=tr("Создать стартовые конфиги"))
     p_init.add_argument("--dir", default=".")
     p_init.set_defaults(func=cmd_init)
 

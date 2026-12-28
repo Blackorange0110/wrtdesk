@@ -67,7 +67,7 @@ public class RouterDetailActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView btnBack = UiKit.pillButton(this, "⬅️ Назад", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        TextView btnBack = UiKit.pillButton(this, I18n.t("⬅️ Назад", "⬅️ Back"), UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
         btnBack.setOnClickListener(v -> finish());
         top.addView(btnBack);
 
@@ -94,7 +94,7 @@ public class RouterDetailActivity extends Activity {
 
         boolean online = router.optBoolean("online");
         TextView statusBanner = new TextView(this);
-        statusBanner.setText(online ? "🟢 В сети и работает" : "🔴 Оффлайн (" + UiKit.fmtAge(router.optLong("age_s")) + ")");
+        statusBanner.setText(online ? I18n.t("🟢 В сети и работает", "🟢 Online & healthy") : I18n.t("🔴 Оффлайн (", "🔴 Offline (") + UiKit.fmtAge(router.optLong("age_s")) + ")");
         statusBanner.setTextColor(online ? UiKit.ACCENT_GREEN : UiKit.ACCENT_RED);
         statusBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         statusBanner.setTypeface(null, Typeface.BOLD);
@@ -131,22 +131,22 @@ public class RouterDetailActivity extends Activity {
         content.addView(infoCard);
 
         // Section 1: Quick Actions
-        content.addView(UiKit.sectionHeader(this, "Быстрые действия"));
-        TextView btnAuto = UiKit.pillButton(this, "🛠 Автопочинка в 1 клик", Color.parseColor("#0F3D2E"), UiKit.ACCENT_GREEN);
+        content.addView(UiKit.sectionHeader(this, I18n.t("Быстрые действия", "Quick Actions")));
+        TextView btnAuto = UiKit.pillButton(this, I18n.t("🛠 Автопочинка в 1 клик", "🛠 1-Click Auto-Repair"), Color.parseColor("#0F3D2E"), UiKit.ACCENT_GREEN);
         btnAuto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         btnAuto.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 13), UiKit.dp(this, 14), UiKit.dp(this, 13));
-        btnAuto.setOnClickListener(v -> triggerAction("auto_repair", "Автопочинка"));
+        btnAuto.setOnClickListener(v -> triggerAction("auto_repair", I18n.t("Автопочинка", "Auto-repair")));
         content.addView(btnAuto);
 
-        addActionRow(content, "⚡ Проверить интернет", "diag", Color.parseColor("#112B45"), UiKit.ACCENT_BLUE,
-                "📶 Сети Wi-Fi", "wifi_info", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        addActionRow(content, I18n.t("⚡ Проверить интернет", "⚡ Check Internet"), "diag", Color.parseColor("#112B45"), UiKit.ACCENT_BLUE,
+                I18n.t("📶 Сети Wi-Fi", "📶 Wi-Fi Networks"), "wifi_info", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
 
         // Section 2: Services & Routing (Podkop / Tachyon)
-        content.addView(UiKit.sectionHeader(this, "Службы и маршрутизация"));
-        addActionRow(content, "🔄 Перезапуск VPN", "routing_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
-                "🔁 Перезапуск DNS", "dns_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
-        addActionRow(content, "🌐 Прокси-узлы", "proxy_nodes", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
-                "📥 Обновить списки", "list_update", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        content.addView(UiKit.sectionHeader(this, I18n.t("Службы и маршрутизация", "Services & Routing")));
+        addActionRow(content, I18n.t("🔄 Перезапуск VPN", "🔄 Restart VPN"), "routing_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
+                I18n.t("🔁 Перезапуск DNS", "🔁 Restart DNS"), "dns_restart", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        addActionRow(content, I18n.t("🌐 Прокси-узлы", "🌐 Proxy Nodes"), "proxy_nodes", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
+                I18n.t("📥 Обновить списки", "📥 Update Lists"), "list_update", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
 
         LinearLayout routeRow = new LinearLayout(this);
         routeRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -155,7 +155,7 @@ public class RouterDetailActivity extends Activity {
         rlp.topMargin = UiKit.dp(this, 8);
         routeRow.setLayoutParams(rlp);
 
-        TextView btnRoute = UiKit.pillButton(this, "🧭 Маршрут домена", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        TextView btnRoute = UiKit.pillButton(this, I18n.t("🧭 Маршрут домена", "🧭 Domain Route"), UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
         LinearLayout.LayoutParams rp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         rp1.rightMargin = UiKit.dp(this, 8);
         btnRoute.setLayoutParams(rp1);
@@ -168,28 +168,28 @@ public class RouterDetailActivity extends Activity {
         routeRow.addView(btnGcheck);
         content.addView(routeRow);
 
-        addActionRow(content, "📶 Разделить 5G", "split5g", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
-                "📋 Логи и RAM", "logs", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        addActionRow(content, I18n.t("📶 Разделить 5G", "📶 Split 5G"), "split5g", UiKit.CARD_BG, UiKit.TEXT_PRIMARY,
+                I18n.t("📋 Логи и RAM", "📋 Logs & RAM"), "logs", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
 
         // Section 3: Client & Device
-        content.addView(UiKit.sectionHeader(this, "Клиент и устройство"));
+        content.addView(UiKit.sectionHeader(this, I18n.t("Клиент и устройство", "Client & Device")));
         LinearLayout clientRow = new LinearLayout(this);
         clientRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        TextView btnBackup = UiKit.pillButton(this, "💾 Бэкап OpenWrt", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        TextView btnBackup = UiKit.pillButton(this, I18n.t("💾 Бэкап OpenWrt", "💾 OpenWrt Backup"), UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
         LinearLayout.LayoutParams bkpLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         bkpLp.rightMargin = UiKit.dp(this, 8);
         btnBackup.setLayoutParams(bkpLp);
         btnBackup.setOnClickListener(v -> triggerBackup());
         clientRow.addView(btnBackup);
 
-        TextView btnBind = UiKit.pillButton(this, "🔗 Ссылка клиенту", UiKit.CARD_BG, UiKit.ACCENT_BLUE);
+        TextView btnBind = UiKit.pillButton(this, I18n.t("🔗 Ссылка клиенту", "🔗 Client Link"), UiKit.CARD_BG, UiKit.ACCENT_BLUE);
         btnBind.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         btnBind.setOnClickListener(v -> generateBindLink());
         clientRow.addView(btnBind);
         content.addView(clientRow);
 
-        TextView btnReboot = UiKit.pillButton(this, "⚠️ Перезагрузка роутера", Color.parseColor("#3B1519"), UiKit.ACCENT_RED);
+        TextView btnReboot = UiKit.pillButton(this, I18n.t("⚠️ Перезагрузка роутера", "⚠️ Reboot Router"), Color.parseColor("#3B1519"), UiKit.ACCENT_RED);
         LinearLayout.LayoutParams rebLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rebLp.topMargin = UiKit.dp(this, 8);
@@ -204,7 +204,7 @@ public class RouterDetailActivity extends Activity {
         outHead.setPadding(0, UiKit.dp(this, 14), 0, UiKit.dp(this, 6));
 
         TextView outLabel = new TextView(this);
-        outLabel.setText("РЕЗУЛЬТАТ");
+        outLabel.setText(I18n.t("РЕЗУЛЬТАТ", "OUTPUT"));
         outLabel.setTextColor(UiKit.TEXT_SECONDARY);
         outLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         outLabel.setTypeface(null, Typeface.BOLD);
@@ -212,13 +212,13 @@ public class RouterDetailActivity extends Activity {
         outLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         outHead.addView(outLabel);
 
-        TextView btnCopy = UiKit.miniChip(this, "📋 Копировать", UiKit.ACCENT_BLUE);
+        TextView btnCopy = UiKit.miniChip(this, I18n.t("📋 Копировать", "📋 Copy"), UiKit.ACCENT_BLUE);
         btnCopy.setOnClickListener(v -> copyText("Результат WrtDesk", outputBox.getText().toString()));
         outHead.addView(btnCopy);
         content.addView(outHead);
 
         outputBox = new TextView(this);
-        outputBox.setText("Выберите действие выше — результат появится здесь.");
+        outputBox.setText(I18n.t("Выберите действие выше — результат появится здесь.", "Choose an action above — output will appear here."));
         outputBox.setTextColor(UiKit.TEXT_PRIMARY);
         outputBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         outputBox.setTypeface(Typeface.MONOSPACE);

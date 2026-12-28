@@ -2,6 +2,18 @@
 
 All notable changes to **WrtDesk** are documented in this file.
 
+## [1.3.0] — 2026-12-28
+
+### Added
+- **Full RU / EN UI Localization (`wrtdesk/i18n.py`, `wrtdesk/locales/en/core.json`):**
+  - **Telegram Bot & Backend:** instance-wide `language: ru|en` in `config.yaml` (or `WRTDESK_LANG=en`), 341 translated keys with AST guard tests (`tests/test_i18n.py`) guaranteeing zero untranslated literals and 100% placeholder parity.
+  - **Web Dashboard & Web SSH:** instant `RU / EN` toggle button in the top bar (persisted in `localStorage.wrtdesk_lang`, auto-detected from browser language).
+  - **Android App (`v1.3.0`):** automatic Russian / English UI following device locale (`I18n.java`).
+- **Shop-Bot Integration Example (`examples/shop_bot_integration.py`):** runnable zero-dependency `WrtDeskShopClient` + HMAC-SHA256 webhook receiver + `--selftest` E2E runner.
+
+### Fixed
+- Removed hardcoded SSH jump host from Web Dashboard PC SSH/LuCI command (now uses `agent_provisioning.server_host` from `config.yaml`).
+
 ## [1.2.0] — 2026-12-28
 
 ### Added

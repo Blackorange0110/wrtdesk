@@ -25,6 +25,8 @@ import time
 import urllib.parse
 from typing import TYPE_CHECKING, Any
 
+from ..i18n import tr
+
 if TYPE_CHECKING:
     from http.server import BaseHTTPRequestHandler
     from ..bot import WrtDeskBot
@@ -249,7 +251,7 @@ class RemoteSessionManager:
                 self._tunnels.pop(router.id, None)
 
         if not router.host or not router.port:
-            return False, 0, "Не заданы SSH host/port роутера"
+            return False, 0, tr("Не заданы SSH host/port роутера")
 
         local_port = _find_free_port()
         cmd = _build_ssh_base_cmd(self.bot, router) + [
@@ -268,7 +270,7 @@ class RemoteSessionManager:
                 stderr=subprocess.PIPE,
             )
         except FileNotFoundError:
-            return False, 0, "Не найден бинарник ssh (openssh-client)"
+            return False, 0, tr("Не найден бинарник ssh (openssh-client)")
         except Exception as e:
             return False, 0, str(e)
 
@@ -283,7 +285,7 @@ class RemoteSessionManager:
                 proc.terminate()
             except Exception:
                 pass
-            return False, 0, err or f"Не удалось открыть SSH-туннель к LuCI ({router.id}:{remote_port})"
+            return False, 0, err or tr("Не удалось открыть SSH-туннель к LuCI ({rid}:{port})", rid=router.id, port=remote_port)
 
         tun = _LuciTunnel(router.id, local_port, remote_port, proc)
         with self._lock:
@@ -669,8 +671,12 @@ def handle_ssh_websocket(handler: "BaseHTTPRequestHandler", bot: "WrtDeskBot", r
 def render_ssh_page(router_id: str, router_name: str) -> str:
     rid_js = json.dumps(router_id)
     title = f"SSH · {router_name}"
+    lbl_connecting = tr("Подключение…")
+    lbl_reconnect = tr("Переподключить")
+    lbl_close = tr("Закрыть")
+    lbl_placeholder = tr("Введите команду и нажмите Enter…")
     return f"""<!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -707,16 +713,16 @@ def render_ssh_page(router_id: str, router_name: str) -> str:
   <div class="top">
     <span class="dot" id="dot"></span>
     <span class="title">💻 {router_name}</span>
-    <span class="sub" id="status">Подключение…</span>
+    <span class="sub" id="status">{lbl_connecting}</span>
     <span class="spacer"></span>
-    <button class="btn" onclick="connect()">🔄 Переподключить</button>
-    <button class="btn" onclick="window.close()">✕ Закрыть</button>
+    <button class="btn" onclick="connect()">🔄 {lbl_reconnect}</button>
+    <button class="btn" onclick="window.close()">✕ {lbl_close}</button>
   </div>
   <div class="term-wrap">
     <div id="term"></div>
     <div id="fallback">
       <div id="fb-out"></div>
-      <input id="fb-in" placeholder="Введите команду и нажмите Enter…" autocomplete="off" spellcheck="false">
+      <input id="fb-in" placeholder="{lbl_placeholder}" autocomplete="off" spellcheck="false">
     </div>
   </div>
   <div class="bar">
@@ -737,6 +743,28 @@ def render_ssh_page(router_id: str, router_name: str) -> str:
 const ROUTER_ID = {rid_js};
 const token = (localStorage.getItem('wrtdesk_api_token') || localStorage.getItem('wd_token') || '').trim();
 const apiBase = location.pathname.replace(/\\/ssh\\/[^/]+\\/?$/, '');
+const LANG = (localStorage.getItem('wrtdesk_lang') || ((navigator.language||'').toLowerCase().startsWith('ru') ? 'ru' : 'en'));
+const T = LANG === 'en' ? {{
+  noTok: 'No token — open from WrtDesk',
+  noTokMsg: 'Token not found in browser. Open this page from the WrtDesk Web Dashboard.',
+  ticket: 'Requesting ticket...',
+  authErr: 'Auth error: ',
+  connected: 'Connected',
+  wsErr: 'WebSocket error',
+  closed: 'Disconnected',
+  closedMsg: '[Connection closed]',
+  netErr: 'Network error'
+}} : {{
+  noTok: 'Нет токена — откройте через WrtDesk',
+  noTokMsg: 'Токен не найден в браузере. Откройте эту страницу из веб-панели WrtDesk.',
+  ticket: 'Получение билета…',
+  authErr: 'Ошибка авторизации: ',
+  connected: 'Подключено',
+  wsErr: 'Ошибка WebSocket',
+  closed: 'Отключено',
+  closedMsg: '[Соединение закрыто]',
+  netErr: 'Ошибка сети'
+}};
 let ws = null, term = null, fitAddon = null, useFallback = false;
 const dec = new TextDecoder();
 
@@ -802,11 +830,11 @@ function initTerminal() {{
 async function connect() {{
   if (ws) {{ try {{ ws.close(); }} catch(_){{}} ws = null; }}
   if (!token) {{
-    setStatus('Нет токена — откройте через WrtDesk', 'err');
-    writeOut('\\r\\n[WrtDesk] Токен не найден в браузере. Откройте эту страницу из веб-панели WrtDesk.\\r\\n');
+    setStatus(T.noTok, 'err');
+    writeOut('\\r\\n[WrtDesk] ' + T.noTokMsg + '\\r\\n');
     return;
   }}
-  setStatus('Получение билета…', '');
+  setStatus(T.ticket, '');
   try {{
     const res = await fetch(`${{apiBase}}/routers/${{encodeURIComponent(ROUTER_ID)}}/ssh-ticket`, {{
       method: 'POST',
@@ -816,7 +844,7 @@ async function connect() {{
     const j = await res.json();
     if (!res.ok || !j.ok || !j.ticket) {{
       setStatus(j.error || ('HTTP ' + res.status), 'err');
-      writeOut(`\\r\\n[WrtDesk] Ошибка авторизации: ${{j.error || res.status}}\\r\\n`);
+      writeOut(`\\r\\n[WrtDesk] ${{T.authErr}}${{j.error || res.status}}\\r\\n`);
       return;
     }}
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -824,20 +852,20 @@ async function connect() {{
     ws = new WebSocket(wsUrl);
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {{
-      setStatus('Подключено', 'ok');
+      setStatus(T.connected, 'ok');
       sendResize();
     }};
     ws.onmessage = ev => {{
       if (ev.data instanceof ArrayBuffer) writeOut(dec.decode(ev.data, {{stream: true}}));
       else writeOut(String(ev.data));
     }};
-    ws.onerror = () => setStatus('Ошибка WebSocket', 'err');
+    ws.onerror = () => setStatus(T.wsErr, 'err');
     ws.onclose = () => {{
-      setStatus('Отключено', 'err');
-      writeOut('\\r\\n\\x1b[33m[Соединение закрыто]\\x1b[0m\\r\\n');
+      setStatus(T.closed, 'err');
+      writeOut('\\r\\n\\x1b[33m' + T.closedMsg + '\\x1b[0m\\r\\n');
     }};
   }} catch (e) {{
-    setStatus('Ошибка сети', 'err');
+    setStatus(T.netErr, 'err');
     writeOut(`\\r\\n[WrtDesk] ${{e.message}}\\r\\n`);
   }}
 }}

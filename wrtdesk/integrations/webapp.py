@@ -20,7 +20,7 @@ APP_ICON_SVG = (
 MANIFEST_JSON = """{
   "name": "WrtDesk",
   "short_name": "WrtDesk",
-  "description": "Управление парком OpenWrt-роутеров",
+  "description": "OpenWrt router fleet management",
   "start_url": "./app",
   "display": "standalone",
   "background_color": "#070B14",
@@ -231,6 +231,7 @@ dialog::backdrop{background:rgba(3,7,18,.72);backdrop-filter:blur(6px);-webkit-b
         <h1>WrtDesk</h1>
         <div class="sub"><span class="dot warn" id="live-dot"></span><span id="subtitle">Загружаю парк...</span></div>
       </div>
+      <button class="icon-btn" id="btn-lang" title="RU / EN" style="font-size:12px;font-weight:700">EN</button>
       <button class="icon-btn" id="btn-audit" title="Журнал">📜</button>
       <button class="icon-btn" id="btn-refresh" title="Обновить"><span id="ico-refresh">🔄</span></button>
       <button class="icon-btn" id="btn-settings" title="Настройки">⚙️</button>
@@ -761,6 +762,49 @@ dialog::backdrop{background:rgba(3,7,18,.72);backdrop-filter:blur(6px);-webkit-b
     } catch(e) { body.textContent = '❌ ' + e.message; }
   };
   document.getElementById('btn-audit-close').onclick = () => dlgAudit.close();
+
+  // Lightweight RU <-> EN UI switcher (shared with Web SSH via localStorage.wrtdesk_lang)
+  const KEY_LANG = 'wrtdesk_lang';
+  const I18N_EN = {
+    'Онлайн': 'Online', 'Оффлайн': 'Offline', 'Внимание': 'Attention', 'Клиенты': 'Clients',
+    'Все': 'All', '🟢 Онлайн': '🟢 Online', '🔴 Офф': '🔴 Off', '⚠️ Сбои': '⚠️ Issues',
+    'Быстрая помощь': 'Quick Help', '🔧 Починить в 1 клик': '🔧 1-Click Fix',
+    '⚡ Проверить интернет': '⚡ Check Internet', '📶 Сети Wi-Fi': '📶 Wi-Fi Networks',
+    'Службы и маршрутизация': 'Services & Routing', '🔄 Перезапуск VPN': '🔄 Restart VPN',
+    '🔁 Перезапуск DNS': '🔁 Restart DNS', '🌐 Прокси-узлы': '🌐 Proxy Nodes',
+    '📥 Обновить списки': '📥 Update Lists', '🧭 Маршрут домена': '🧭 Domain Route',
+    '📶 Разделить 5G': '📶 Split 5G', '📋 Логи и RAM': '📋 Logs & RAM',
+    'Удалённый доступ': 'Remote Access', '⚙️ Админка LuCI': '⚙️ LuCI Admin',
+    '📋 Скопировать SSH / LuCI команду для ПК': '📋 Copy PC SSH / LuCI Command',
+    'Клиент и устройство': 'Client & Device', '💾 Бэкап OpenWrt': '💾 OpenWrt Backup',
+    '🔗 Ссылка клиенту': '🔗 Client Bind Link', '⬇️ Скачать последний .tar.gz бэкап': '⬇️ Download Latest .tar.gz Backup',
+    '⚠️ Перезагрузка роутера': '⚠️ Reboot Router', 'Результат': 'Output', '📋 Копировать': '📋 Copy',
+    '⚙️ Подключение к WrtDesk': '⚙️ Connect to WrtDesk', 'Отмена': 'Cancel', 'Сохранить': 'Save',
+    '📜 Журнал действий': '📜 Audit Log', 'Закрыть': 'Close',
+    'Выберите действие выше — результат появится здесь.': 'Choose an action above — output will appear here.',
+    'Загружаю парк...': 'Loading fleet...', 'Обновляю парк...': 'Refreshing fleet...'
+  };
+  const I18N_RU = Object.fromEntries(Object.entries(I18N_EN).map(([k, v]) => [v, k]));
+  let curLang = localStorage.getItem(KEY_LANG) || ((navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en');
+  function applyLang(lang){
+    curLang = lang === 'en' ? 'en' : 'ru';
+    localStorage.setItem(KEY_LANG, curLang);
+    const map = curLang === 'en' ? I18N_EN : I18N_RU;
+    document.getElementById('btn-lang').textContent = curLang === 'en' ? 'RU' : 'EN';
+    document.querySelectorAll('.stat-l,.chip,.sec,.btn,h2,#btn-copy,#d-out,#subtitle').forEach(el => {
+      const txt = el.textContent.trim();
+      if (map[txt]) el.textContent = map[txt];
+    });
+    const srch = document.getElementById('search');
+    srch.placeholder = curLang === 'en' ? '🔍 Search router by name or model...' : '🔍 Поиск роутера по имени или модели...';
+    const inp = document.getElementById('inp-token');
+    inp.placeholder = curLang === 'en' ? 'Paste bearer token...' : 'Вставьте токен...';
+  }
+  document.getElementById('btn-lang').onclick = () => {
+    applyLang(curLang === 'en' ? 'ru' : 'en');
+    showToast(curLang === 'en' ? '🌐 Language: English' : '🌐 Язык: Русский');
+  };
+  applyLang(curLang);
 
   loadFleet();
 })();

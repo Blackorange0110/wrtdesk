@@ -5,6 +5,7 @@ import json
 import time
 
 from ..config import is_valid_router_id
+from ..i18n import tr
 from ..storage import Storage
 from . import BaseInventoryProvider, RouterRecord
 
@@ -54,4 +55,4 @@ class AgentInventory(BaseInventoryProvider):
 
     def healthcheck(self) -> tuple[bool, str]:
         items = self.list_routers()
-        return True, f"agent OK ({len(items)} роутеров)"
+        return True, tr("agent OK ({count} роутеров)", count=len(items))

@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..config import _load_structured, is_valid_router_id
+from ..i18n import tr
 from . import BaseInventoryProvider, RouterRecord
 
 
@@ -53,9 +54,9 @@ class YamlInventory(BaseInventoryProvider):
 
     def healthcheck(self) -> tuple[bool, str]:
         if not self.yaml_path.exists():
-            return False, f"routers.yaml не найден: {self.yaml_path}"
+            return False, tr("routers.yaml не найден: {path}", path=self.yaml_path)
         try:
             items = self.list_routers()
-            return True, f"routers.yaml OK ({len(items)} роутеров)"
+            return True, tr("routers.yaml OK ({count} роутеров)", count=len(items))
         except Exception as e:
-            return False, f"routers.yaml ошибка парсинга: {e}"
+            return False, tr("routers.yaml ошибка парсинга: {err}", err=e)
