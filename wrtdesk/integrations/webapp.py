@@ -1,13 +1,16 @@
-"""Built-in self-hosted PWA (iOS / iPadOS / macOS / Web) for WrtDesk Integration API.
+"""Built-in self-hosted Web Dashboard & Apple PWA (iOS / iPadOS / macOS / PC) for WrtDesk.
 
 Served at /api/v1/app (zero external CDN dependencies, zero router data without Bearer token).
-Supports 1-tap onboarding via URL fragment #token=... (fragment never leaves the browser).
+Features glassmorphism dark UI, responsive desktop grid, live pulse indicators, skeleton loaders,
+View Transitions, native <dialog> modals, toast notifications, and 1-tap #token= onboarding.
 """
 from __future__ import annotations
 
 APP_ICON_SVG = (
     "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'>"
-    "<rect width='180' height='180' rx='40' fill='#0F172A'/>"
+    "<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>"
+    "<stop offset='0%' stop-color='#0F172A'/><stop offset='100%' stop-color='#1E293B'/></linearGradient></defs>"
+    "<rect width='180' height='180' rx='40' fill='url(#g)'/>"
     "<circle cx='90' cy='112' r='16' fill='#38BDF8'/>"
     "<path d='M58 84a45 45 0 0 1 64 0' fill='none' stroke='#38BDF8' stroke-width='12' stroke-linecap='round'/>"
     "<path d='M36 62a76 76 0 0 1 108 0' fill='none' stroke='#22C55E' stroke-width='12' stroke-linecap='round'/>"
@@ -20,8 +23,8 @@ MANIFEST_JSON = """{
   "description": "Управление парком OpenWrt-роутеров",
   "start_url": "./app",
   "display": "standalone",
-  "background_color": "#0B1120",
-  "theme_color": "#0B1120",
+  "background_color": "#070B14",
+  "theme_color": "#070B14",
   "icons": [
     {
       "src": "./app/icon.svg",
@@ -41,63 +44,181 @@ PWA_HTML = r"""<!DOCTYPE html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="WrtDesk">
-<meta name="theme-color" content="#0B1120">
+<meta name="theme-color" content="#070B14">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="./app/manifest.json">
 <link rel="icon" type="image/svg+xml" href="./app/icon.svg">
 <link rel="apple-touch-icon" href="./app/icon.svg">
 <title>WrtDesk</title>
 <style>
 :root{
-  --bg:#0B1120;--card:#131C31;--border:#1E293B;--input:#0F172A;
-  --text:#F1F5F9;--sub:#94A3B8;--blue:#38BDF8;--green:#22C55E;
-  --amber:#F59E0B;--red:#EF4444;
+  --bg:#070B14;
+  --card:rgba(19,28,49,.78);
+  --card-hover:rgba(28,41,70,.92);
+  --border:rgba(148,163,184,.16);
+  --border-hi:rgba(56,189,248,.42);
+  --input:rgba(11,17,32,.85);
+  --text:#F1F5F9;--sub:#94A3B8;
+  --blue:#38BDF8;--green:#22C55E;--amber:#F59E0B;--red:#EF4444;
+  --shadow:0 10px 30px -10px rgba(0,0,0,.55);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;min-height:100vh}
-body{padding:calc(12px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom))}
-.wrap{max-width:680px;margin:0 auto}
-.topbar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+html,body{margin:0;padding:0;min-height:100vh;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;background:var(--bg)}
+body{
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(56,189,248,.16), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 85% 0%, rgba(34,197,94,.11), transparent 55%);
+  background-attachment:fixed;
+  padding:calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
+}
+.wrap{max-width:1100px;margin:0 auto}
+.topbar{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.brand-logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#0EA5E9,#22C55E);padding:2px;flex-shrink:0;box-shadow:0 0 22px rgba(56,189,248,.3)}
+.brand-logo img{width:100%;height:100%;border-radius:10px;display:block}
 .title-col{flex:1;min-width:0}
-h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
-.sub{font-size:12px;color:var(--sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.icon-btn{width:40px;height:40px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer}
-.icon-btn:active{opacity:.75}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
-.stat{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 8px}
-.stat-v{font-size:20px;font-weight:700;line-height:1.1}
-.stat-l{font-size:11px;color:var(--sub);margin-top:3px}
-.search{width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--border);background:var(--input);color:var(--text);font-size:15px;outline:none;margin-bottom:10px}
+h1{margin:0;font-size:23px;font-weight:800;letter-spacing:-0.025em;background:linear-gradient(90deg,#F8FAFC,#BAE6FD);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Live pulsing status dot */
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);position:relative;flex-shrink:0;display:inline-block}
+.dot::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--green);opacity:0;animation:pulseRing 2.2s cubic-bezier(.22,.61,.36,1) infinite}
+.dot.warn{background:var(--amber)}.dot.warn::after{border-color:var(--amber)}
+.dot.err{background:var(--red)}.dot.err::after{display:none}
+@keyframes pulseRing{0%{transform:scale(.75);opacity:.85}75%,100%{transform:scale(1.9);opacity:0}}
+
+.icon-btn{
+  width:42px;height:42px;border-radius:12px;border:1px solid var(--border);
+  background:var(--card);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  color:var(--text);font-size:18px;display:flex;align-items:center;justify-content:center;
+  cursor:pointer;transition:transform .16s ease,border-color .18s ease,background .18s ease,box-shadow .18s ease;
+}
+.icon-btn:hover{border-color:var(--border-hi);background:var(--card-hover);box-shadow:0 0 16px rgba(56,189,248,.18)}
+.icon-btn:active{transform:scale(.93)}
+.spinning{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.stat{
+  background:var(--card);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border:1px solid var(--border);border-radius:14px;padding:12px 14px;
+  transition:transform .2s ease,border-color .2s ease;box-shadow:var(--shadow);
+}
+.stat:hover{transform:translateY(-2px);border-color:rgba(148,163,184,.3)}
+.stat-v{font-size:24px;font-weight:800;line-height:1.1;letter-spacing:-0.02em}
+.stat-l{font-size:11.5px;color:var(--sub);margin-top:4px;font-weight:500}
+
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;align-items:center}
+.search{
+  flex:1 1 260px;padding:11px 14px;border-radius:12px;border:1px solid var(--border);
+  background:var(--input);color:var(--text);font-size:14.5px;outline:none;
+  transition:border-color .18s ease,box-shadow .18s ease;
+}
+.search:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(56,189,248,.15)}
 .search::placeholder{color:var(--sub)}
-.filters{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
-.chip{padding:8px 4px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--sub);font-size:12px;font-weight:600;text-align:center;cursor:pointer;white-space:nowrap}
-.chip.active{background:#1D3557;color:var(--blue);border-color:#2563EB}
-.card{display:flex;background:var(--card);border:1px solid var(--border);border-radius:14px;margin-bottom:8px;overflow:hidden;cursor:pointer}
-.card:active{opacity:.85}
-.strip{width:4px;margin:10px 0 10px 4px;border-radius:4px;flex-shrink:0}
-.card-body{flex:1;padding:12px 14px 12px 12px;min-width:0}
+.filters{display:grid;grid-template-columns:repeat(4,auto);gap:6px}
+.chip{
+  padding:9px 12px;border-radius:10px;border:1px solid var(--border);
+  background:var(--card);color:var(--sub);font-size:12.5px;font-weight:600;
+  text-align:center;cursor:pointer;white-space:nowrap;
+  transition:all .16s ease;
+}
+.chip:hover{color:var(--text);border-color:rgba(148,163,184,.35)}
+.chip.active{background:linear-gradient(135deg,rgba(37,99,235,.32),rgba(56,189,248,.22));color:#E0F2FE;border-color:var(--blue);box-shadow:0 0 14px rgba(56,189,248,.2)}
+
+/* Responsive fleet grid: 1 col mobile, 2 cols tablet, 3 cols desktop */
+.fleet-grid{display:grid;grid-template-columns:1fr;gap:10px}
+@media(min-width:720px){.fleet-grid{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1040px){.fleet-grid{grid-template-columns:repeat(3,1fr)}}
+
+.card{
+  display:flex;background:var(--card);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border:1px solid var(--border);border-radius:16px;overflow:hidden;cursor:pointer;
+  box-shadow:var(--shadow);
+  transition:transform .2s cubic-bezier(.22,.61,.36,1),border-color .2s ease,background .2s ease,box-shadow .2s ease;
+  opacity:0;animation:cardIn .38s cubic-bezier(.22,.61,.36,1) forwards;
+}
+.card:hover{transform:translateY(-3px);border-color:var(--border-hi);background:var(--card-hover);box-shadow:0 16px 34px -12px rgba(0,0,0,.65),0 0 18px rgba(56,189,248,.12)}
+.card:active{transform:translateY(-1px) scale(.99)}
+@keyframes cardIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+
+.strip{width:4px;margin:12px 0 12px 5px;border-radius:4px;flex-shrink:0}
+.card-body{flex:1;padding:13px 14px 13px 12px;min-width:0}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .rname{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chev{color:var(--sub);font-size:20px;line-height:1}
-.rmodel{font-size:12px;color:var(--sub);margin:2px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{color:var(--sub);font-size:20px;line-height:1;transition:transform .18s ease,color .18s ease}
+.card:hover .chev{transform:translateX(3px);color:var(--blue)}
+.rmodel{font-size:12px;color:var(--sub);margin:3px 0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badges{display:flex;flex-wrap:wrap;gap:6px}
-.badge{font-size:11px;font-weight:600;padding:4px 8px;border-radius:8px;background:var(--input);border:1px solid var(--border)}
-.empty{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px 16px;text-align:center;margin-top:8px}
-.btn{padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;text-align:center}
-.btn:active{opacity:.8}
-.btn-primary{background:#14532D;border-color:#22C55E;color:#DCFCE7;width:100%}
-.btn-blue{background:#112B45;border-color:#2563EB;color:var(--blue)}
-.btn-red{background:#3B1519;border-color:#991B1B;color:var(--red)}
-.sec{font-size:11px;font-weight:700;color:var(--sub);letter-spacing:.08em;text-transform:uppercase;margin:14px 0 6px}
+.badge{
+  font-size:11.5px;font-weight:600;padding:4px 9px;border-radius:8px;
+  background:rgba(7,11,20,.65);border:1px solid var(--border);
+}
+
+/* Skeleton shimmer while loading */
+.skel{
+  height:106px;border-radius:16px;border:1px solid var(--border);
+  background:linear-gradient(100deg,rgba(19,28,49,.6) 30%,rgba(56,189,248,.1) 50%,rgba(19,28,49,.6) 70%);
+  background-size:220% 100%;animation:shimmer 1.3s ease-in-out infinite;
+}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+
+.detail-wrap{max-width:760px;margin:0 auto;animation:cardIn .26s ease forwards}
+.empty{grid-column:1/-1;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:30px 18px;text-align:center;box-shadow:var(--shadow)}
+.btn{
+  padding:12px 14px;border-radius:12px;border:1px solid var(--border);
+  background:var(--card);color:var(--text);font-size:14px;font-weight:600;
+  cursor:pointer;text-align:center;transition:transform .14s ease,border-color .16s ease,background .16s ease,box-shadow .16s ease;
+}
+.btn:hover{border-color:var(--border-hi);background:var(--card-hover)}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:linear-gradient(135deg,#15803D,#166534);border-color:#22C55E;color:#ECFDF5;width:100%;box-shadow:0 6px 20px rgba(34,197,94,.22)}
+.btn-primary:hover{background:linear-gradient(135deg,#16A34A,#15803D);box-shadow:0 8px 24px rgba(34,197,94,.32)}
+.btn-blue{background:linear-gradient(135deg,rgba(37,99,235,.28),rgba(56,189,248,.18));border-color:rgba(56,189,248,.45);color:#E0F2FE}
+.btn-red{background:rgba(127,29,29,.35);border-color:rgba(239,68,68,.45);color:#FCA5A5}
+.btn-red:hover{background:rgba(153,27,27,.5)}
+.sec{font-size:11px;font-weight:700;color:var(--sub);letter-spacing:.09em;text-transform:uppercase;margin:16px 0 8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
-.out{background:var(--input);border:1px solid var(--border);border-radius:12px;padding:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;white-space:pre-wrap;word-break:break-word;line-height:1.45;min-height:64px}
-.out-head{display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px}
-.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
-.modal-bg.open{display:flex}
-.modal{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;width:100%;max-width:420px}
-.modal h2{margin:0 0 10px;font-size:18px}
-.modal p{margin:0 0 12px;font-size:13px;color:var(--sub);line-height:1.4}
+.out{
+  background:var(--input);border:1px solid var(--border);border-radius:14px;padding:14px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;
+  white-space:pre-wrap;word-break:break-word;line-height:1.5;min-height:72px;
+}
+.out-head{display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px}
+
+/* Native <dialog> with smooth entry */
+dialog{
+  padding:0;border:1px solid var(--border-hi);border-radius:18px;
+  background:#0F172A;color:var(--text);width:min(92vw,460px);
+  box-shadow:0 24px 60px rgba(0,0,0,.75);
+  opacity:0;transform:translateY(12px) scale(.97);
+  transition:opacity .2s ease,transform .2s ease,overlay .2s allow-discrete,display .2s allow-discrete;
+}
+dialog[open]{opacity:1;transform:none}
+@starting-style{dialog[open]{opacity:0;transform:translateY(12px) scale(.97)}}
+dialog::backdrop{background:rgba(3,7,18,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.dlg-inner{padding:20px}
+.dlg-inner h2{margin:0 0 10px;font-size:18px}
+.dlg-inner p{margin:0 0 12px;font-size:13px;color:var(--sub);line-height:1.45}
+
+/* Floating toast */
+.toast{
+  position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));
+  transform:translate(-50%, 24px);opacity:0;pointer-events:none;z-index:100;
+  background:#0F172A;border:1px solid var(--border-hi);color:var(--text);
+  padding:10px 16px;border-radius:999px;font-size:13px;font-weight:600;
+  box-shadow:0 12px 30px rgba(0,0,0,.6);transition:opacity .22s ease,transform .22s ease;
+}
+.toast.show{opacity:1;transform:translate(-50%, 0)}
+
 .hidden{display:none!important}
-.ios-tip{background:#112B45;border:1px solid #2563EB;border-radius:12px;padding:10px 12px;font-size:12px;color:#BAE6FD;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ios-tip{background:rgba(17,43,69,.85);border:1px solid rgba(56,189,248,.4);border-radius:14px;padding:10px 14px;font-size:12.5px;color:#BAE6FD;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+@media(max-width:600px){
+  .stats{gap:6px}.stat{padding:10px 8px}.stat-v{font-size:20px}
+  .filters{width:100%;grid-template-columns:repeat(4,1fr)}.chip{padding:8px 4px;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
 </style>
 </head>
 <body>
@@ -105,12 +226,13 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
   <!-- Main fleet view -->
   <div id="view-fleet">
     <div class="topbar">
+      <div class="brand-logo"><img src="./app/icon.svg" alt="WrtDesk"></div>
       <div class="title-col">
         <h1>WrtDesk</h1>
-        <div class="sub" id="subtitle">⏳ Загружаю парк...</div>
+        <div class="sub"><span class="dot warn" id="live-dot"></span><span id="subtitle">Загружаю парк...</span></div>
       </div>
       <button class="icon-btn" id="btn-audit" title="Журнал">📜</button>
-      <button class="icon-btn" id="btn-refresh" title="Обновить">🔄</button>
+      <button class="icon-btn" id="btn-refresh" title="Обновить"><span id="ico-refresh">🔄</span></button>
       <button class="icon-btn" id="btn-settings" title="Настройки">⚙️</button>
     </div>
 
@@ -126,29 +248,33 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       <div class="stat"><div class="stat-v" style="color:var(--blue)" id="st-own">0</div><div class="stat-l">Клиенты</div></div>
     </div>
 
-    <input class="search" id="search" name="router_filter" type="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="🔍 Поиск роутера по имени или модели...">
-
-    <div class="filters">
-      <div class="chip active" data-f="all">Все</div>
-      <div class="chip" data-f="on">🟢 Онлайн</div>
-      <div class="chip" data-f="off">🔴 Офф</div>
-      <div class="chip" data-f="prob">⚠️ Сбои</div>
+    <div class="toolbar">
+      <input class="search" id="search" name="router_filter" type="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="🔍 Поиск роутера по имени или модели...">
+      <div class="filters">
+        <div class="chip active" data-f="all">Все</div>
+        <div class="chip" data-f="on">🟢 Онлайн</div>
+        <div class="chip" data-f="off">🔴 Офф</div>
+        <div class="chip" data-f="prob">⚠️ Сбои</div>
+      </div>
     </div>
 
-    <div id="fleet-list"></div>
+    <div class="fleet-grid" id="fleet-list">
+      <div class="skel"></div><div class="skel"></div><div class="skel"></div>
+      <div class="skel"></div><div class="skel"></div><div class="skel"></div>
+    </div>
   </div>
 
   <!-- Router detail view -->
-  <div id="view-detail" class="hidden">
+  <div id="view-detail" class="detail-wrap hidden">
     <div class="topbar">
-      <button class="icon-btn" id="btn-back">←</button>
+      <button class="icon-btn" id="btn-back" title="Назад">←</button>
       <div class="title-col">
         <h1 id="d-name">Router</h1>
         <div class="sub" id="d-sub">OpenWrt</div>
       </div>
     </div>
 
-    <div id="d-badges" class="badges" style="margin-bottom:12px"></div>
+    <div id="d-badges" class="badges" style="margin-bottom:14px"></div>
 
     <div class="sec">Быстрая помощь</div>
     <button class="btn btn-primary" style="margin-bottom:8px" data-act="auto_repair" data-lbl="Автопочинка">🔧 Починить в 1 клик</button>
@@ -180,7 +306,10 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       <button class="btn" id="btn-backup">💾 Бэкап OpenWrt</button>
       <button class="btn btn-blue" id="btn-bind">🔗 Ссылка клиенту</button>
     </div>
-    <button class="btn btn-red" style="width:100%" id="btn-reboot">⚠️ Перезагрузка</button>
+    <div id="dl-wrap" class="hidden" style="margin-bottom:8px">
+      <button class="btn btn-blue" style="width:100%" id="btn-dl-backup">⬇️ Скачать последний .tar.gz бэкап</button>
+    </div>
+    <button class="btn btn-red" style="width:100%" id="btn-reboot">⚠️ Перезагрузка роутера</button>
 
     <div class="out-head">
       <span class="sec" style="margin:0">Результат</span>
@@ -190,48 +319,72 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
   </div>
 </div>
 
-<!-- Settings / Auth modal -->
-<div class="modal-bg" id="modal-auth">
-  <div class="modal">
+<dialog id="dlg-auth">
+  <div class="dlg-inner">
     <h2>⚙️ Подключение к WrtDesk</h2>
-    <p>Введите секретный токен (<code>WRTDESK_INTEGRATION_TOKEN</code>) или откройте готовую ссылку из админки бота.</p>
-    <input class="search" id="inp-token" name="wrtdesk_bearer_token" type="password" autocomplete="new-password" placeholder="Вставьте токен...">
-    <div class="grid2" style="margin-top:8px;margin-bottom:0">
+    <p>Введите секретный токен (<code>WRTDESK_INTEGRATION_TOKEN</code>) или откройте готовую ссылку из команды <code>/mobile</code> в личном чате с ботом.</p>
+    <input class="search" style="width:100%" id="inp-token" name="wrtdesk_bearer_token" type="password" autocomplete="new-password" placeholder="Вставьте токен...">
+    <div class="grid2" style="margin-top:12px;margin-bottom:0">
       <button class="btn" id="btn-auth-cancel">Отмена</button>
       <button class="btn btn-blue" id="btn-auth-save">Сохранить</button>
     </div>
   </div>
-</div>
+</dialog>
 
-<!-- Audit modal -->
-<div class="modal-bg" id="modal-audit">
-  <div class="modal" style="max-width:520px">
+<dialog id="dlg-audit" style="width:min(94vw,560px)">
+  <div class="dlg-inner">
     <h2>📜 Журнал действий</h2>
     <div class="out" id="audit-body" style="max-height:60vh;overflow:auto">Загружаю...</div>
-    <button class="btn btn-blue" style="width:100%;margin-top:10px" id="btn-audit-close">Закрыть</button>
+    <button class="btn btn-blue" style="width:100%;margin-top:12px" id="btn-audit-close">Закрыть</button>
   </div>
-</div>
+</dialog>
+
+<div class="toast" id="toast"></div>
 
 <script>
 (function(){
   const KEY_TOK = 'wrtdesk_api_token';
-  // API base is parent of /app (e.g. /wd-xxx/api/v1)
   const apiBase = location.pathname.replace(/\/app\/?$/, '');
   let allRouters = [];
   let curFilter = 'all';
   let curRouter = null;
+  let toastTimer = null;
 
-  // 1-tap onboarding via #token=... (fragment never sent to server)
+  function showToast(msg){
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+
+  function withTransition(fn){
+    if (document.startViewTransition) document.startViewTransition(fn);
+    else fn();
+  }
+
+  function bindDialogLightDismiss(dlg){
+    dlg.addEventListener('click', (e) => {
+      const r = dlg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+    });
+  }
+  const dlgAuth = document.getElementById('dlg-auth');
+  const dlgAudit = document.getElementById('dlg-audit');
+  bindDialogLightDismiss(dlgAuth);
+  bindDialogLightDismiss(dlgAudit);
+
+  // 1-tap onboarding via #token=...
   if (location.hash && location.hash.includes('token=')) {
     const p = new URLSearchParams(location.hash.slice(1));
     const t = (p.get('token') || '').trim();
     if (t) {
       localStorage.setItem(KEY_TOK, t);
       history.replaceState(null, '', location.pathname);
+      showToast('✅ Подключение сохранено');
     }
   }
 
-  // Show iOS Add-to-Home-Screen tip once when in Safari browser (not standalone)
   const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
   const isStandalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   if (isIos && !isStandalone && !localStorage.getItem('wrtdesk_ios_tip_seen')) {
@@ -243,6 +396,7 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
   };
 
   function getTok(){ return (localStorage.getItem(KEY_TOK) || '').trim(); }
+  function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
   function fmtUptime(s){
     if(!s) return '—';
     const d=Math.floor(s/86400), h=Math.floor((s%86400)/3600), m=Math.floor((s%3600)/60);
@@ -253,9 +407,10 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
     if(s<3600) return `${Math.floor(s/60)} мин`;
     return `${Math.floor(s/3600)} ч`;
   }
+
   async function api(method, path, body, timeoutMs=15000){
     const tok = getTok();
-    if(!tok) throw new Error('Не задан токен. Нажмите ⚙️ и введите токен.');
+    if(!tok) throw new Error('HTTP 401: unauthorized');
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
@@ -273,41 +428,66 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
     } finally { clearTimeout(timer); }
   }
 
+  function animateNum(el, target){
+    const start = parseInt(el.textContent, 10) || 0;
+    if (start === target) { el.textContent = target; return; }
+    const dur = 260, t0 = performance.now();
+    function step(t){
+      const k = Math.min(1, (t - t0) / dur);
+      el.textContent = Math.round(start + (target - start) * k);
+      if (k < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
   async function loadFleet(){
     const sub = document.getElementById('subtitle');
-    sub.textContent = '⏳ Обновляю парк...';
+    const dot = document.getElementById('live-dot');
+    const icoRef = document.getElementById('ico-refresh');
+    icoRef.classList.add('spinning');
+    dot.className = 'dot warn';
+    sub.textContent = 'Обновляю парк...';
+
     if (!getTok()) {
-      document.getElementById('modal-auth').classList.add('open');
-      sub.textContent = '⚙️ Введите токен для подключения';
+      icoRef.classList.remove('spinning');
+      dot.className = 'dot err';
+      sub.textContent = 'Требуется токен доступа';
+      document.getElementById('fleet-list').innerHTML =
+        `<div class="empty"><div style="font-size:36px;margin-bottom:8px">🔑</div>` +
+        `<div style="font-weight:700;font-size:16px;margin-bottom:6px">Требуется авторизация</div>` +
+        `<div style="font-size:13px;color:var(--sub);margin-bottom:16px">Откройте готовую ссылку из команды <code>/mobile</code> в личном чате с ботом или вставьте токен в настройках.</div>` +
+        `<button class="btn btn-blue" id="btn-need-auth">⚙️ Ввести токен</button></div>`;
+      document.getElementById('btn-need-auth').onclick = () => dlgAuth.showModal();
       return;
     }
     try {
       const d = await api('GET', '/fleet', null, 15000);
       const s = d.summary || {};
-      document.getElementById('st-on').textContent = s.online ?? 0;
-      document.getElementById('st-off').textContent = s.offline ?? 0;
-      document.getElementById('st-prob').textContent = s.problems ?? 0;
-      document.getElementById('st-own').textContent = s.owners ?? 0;
-      const now = new Date();
-      const hhmm = now.toTimeString().slice(0,5);
-      sub.textContent = `🟢 ${d.brand || 'WrtDesk'} · обновлено в ${hhmm}`;
+      animateNum(document.getElementById('st-on'), s.online ?? 0);
+      animateNum(document.getElementById('st-off'), s.offline ?? 0);
+      animateNum(document.getElementById('st-prob'), s.problems ?? 0);
+      animateNum(document.getElementById('st-own'), s.owners ?? 0);
+      const hhmm = new Date().toTimeString().slice(0,5);
+      dot.className = (s.problems || s.offline) ? 'dot warn' : 'dot';
+      sub.textContent = `${d.brand || 'WrtDesk'} · обновлено в ${hhmm}`;
       allRouters = d.routers || [];
       renderFleet();
     } catch(e) {
       const isAuth = String(e.message || '').includes('401');
-      sub.textContent = isAuth ? '🔑 Нужен токен доступа' : '❌ Нет связи с сервером';
+      dot.className = 'dot err';
+      sub.textContent = isAuth ? 'Нужен токен доступа' : 'Нет связи с сервером';
       document.getElementById('fleet-list').innerHTML =
-        `<div class="empty"><div style="font-size:32px;margin-bottom:8px">${isAuth ? '🔑' : '📡'}</div>` +
-        `<div style="font-weight:700;margin-bottom:6px">${isAuth ? 'Требуется авторизация' : 'Нет связи с сервером WrtDesk'}</div>` +
-        `<div style="font-size:13px;color:var(--sub);margin-bottom:14px">${isAuth ? 'Откройте готовую ссылку из команды /mobile в личном чате с ботом или вставьте токен в настройках.' : esc(e.message)}</div>` +
-        `<div class="grid2"><button class="btn btn-primary" onclick="location.reload()">🔄 Повторить</button>` +
+        `<div class="empty"><div style="font-size:36px;margin-bottom:8px">${isAuth ? '🔑' : '📡'}</div>` +
+        `<div style="font-weight:700;font-size:16px;margin-bottom:6px">${isAuth ? 'Требуется авторизация' : 'Нет связи с сервером WrtDesk'}</div>` +
+        `<div style="font-size:13px;color:var(--sub);margin-bottom:16px">${isAuth ? 'Откройте готовую ссылку из команды /mobile в личном чате с ботом или вставьте токен в настройках.' : esc(e.message)}</div>` +
+        `<div class="grid2" style="max-width:340px;margin:0 auto"><button class="btn btn-primary" onclick="location.reload()">🔄 Повторить</button>` +
         `<button class="btn" id="btn-err-set">⚙️ Настройки</button></div></div>`;
       const b = document.getElementById('btn-err-set');
-      if(b) b.onclick = () => document.getElementById('modal-auth').classList.add('open');
+      if(b) b.onclick = () => dlgAuth.showModal();
+    } finally {
+      icoRef.classList.remove('spinning');
     }
   }
-
-  function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
   function renderFleet(){
     const q = (document.getElementById('search').value || '').trim().toLowerCase();
@@ -324,7 +504,7 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       return;
     }
     el.innerHTML = '';
-    for (const r of list) {
+    list.forEach((r, idx) => {
       const stripCol = !r.online ? 'var(--red)' : (r.problem ? 'var(--amber)' : 'var(--green)');
       const badges = [];
       if (!r.online) {
@@ -354,28 +534,32 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
 
       const div = document.createElement('div');
       div.className = 'card';
+      div.style.animationDelay = Math.min(idx * 25, 300) + 'ms';
       div.innerHTML = `<div class="strip" style="background:${stripCol}"></div><div class="card-body">` +
         `<div class="card-head"><div class="rname">${esc(r.name||r.id)}</div><div class="chev">›</div></div>` +
         `<div class="rmodel">${esc(r.model||'OpenWrt')}${r.name&&r.name!==r.id?' · '+esc(r.id):''}</div>` +
         `<div class="badges">${badges.join('')}</div></div>`;
       div.onclick = () => openDetail(r);
       el.appendChild(div);
-    }
+    });
   }
 
   function openDetail(r){
     curRouter = r;
-    document.getElementById('view-fleet').classList.add('hidden');
-    document.getElementById('view-detail').classList.remove('hidden');
-    document.getElementById('d-name').textContent = r.name || r.id;
-    document.getElementById('d-sub').textContent = `${r.model || 'OpenWrt'} · ${r.release || '—'}`;
-    const b = [];
-    b.push(`<span class="badge" style="color:${r.online?'var(--green)':'var(--red)'}">${r.online?'🟢 Онлайн':'🔴 Оффлайн'}</span>`);
-    if (r.online) b.push(`<span class="badge">⏱ ${fmtUptime(r.uptime)}</span>`);
-    if (r.temp && r.temp !== '—') b.push(`<span class="badge">🌡 ${esc(r.temp)}</span>`);
-    document.getElementById('d-badges').innerHTML = b.join('');
-    document.getElementById('d-out').textContent = 'Выберите действие выше — результат появится здесь.';
-    window.scrollTo(0,0);
+    withTransition(() => {
+      document.getElementById('view-fleet').classList.add('hidden');
+      document.getElementById('view-detail').classList.remove('hidden');
+      document.getElementById('dl-wrap').classList.add('hidden');
+      document.getElementById('d-name').textContent = r.name || r.id;
+      document.getElementById('d-sub').textContent = `${r.model || 'OpenWrt'} · ${r.release || '—'}`;
+      const b = [];
+      b.push(`<span class="badge" style="color:${r.online?'var(--green)':'var(--red)'}">${r.online?'🟢 Онлайн':'🔴 Оффлайн'}</span>`);
+      if (r.online) b.push(`<span class="badge">⏱ ${fmtUptime(r.uptime)}</span>`);
+      if (r.temp && r.temp !== '—') b.push(`<span class="badge">🌡 ${esc(r.temp)}</span>`);
+      document.getElementById('d-badges').innerHTML = b.join('');
+      document.getElementById('d-out').textContent = 'Выберите действие выше — результат появится здесь.';
+    });
+    window.scrollTo({top:0, behavior:'smooth'});
   }
 
   function formatActionRes(act, res){
@@ -383,8 +567,7 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       const d = res.data;
       if (!d.ok) return '❌ Роутер не отвечает по SSH:\n' + (d.raw || '');
       const eps = d.endpoints || [];
-      const lines = eps.map(ep => `${ep.ok?'✅':'❌'} ${ep.name}: ${ep.result}`);
-      return `🔍 Диагностика ${curRouter.id}\n` + lines.join('\n');
+      return `🔍 Диагностика ${curRouter.id}\n` + eps.map(ep => `${ep.ok?'✅':'❌'} ${ep.name}: ${ep.result}`).join('\n');
     }
     const raw = (res.output || '').replace(/<[^>]+>/g, '');
     return (res.ok ? '✅ Выполнено:\n' : '❌ Ошибка:\n') + (raw || JSON.stringify(res, null, 2));
@@ -399,6 +582,7 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       try {
         const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/action`, {action: act}, 85000);
         out.textContent = formatActionRes(act, res);
+        showToast(res.ok ? `✅ ${lbl}` : `⚠️ ${lbl}: ошибка`);
       } catch(e) {
         const m = e.name === 'AbortError' ? 'timeout (85s)' : e.message;
         const isRest = ['podkop_restart','routing_restart','dns_restart','auto_repair','list_update'].includes(act);
@@ -428,7 +612,29 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
     try {
       const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/backup`, {}, 45000);
       out.textContent = `✅ ${res.summary || 'Бэкап создан'}\nФайл сохранён на сервере (ротация 5 шт.).`;
+      document.getElementById('dl-wrap').classList.remove('hidden');
+      showToast('💾 Бэкап готов к скачиванию');
     } catch(e) { out.textContent = '❌ Ошибка бэкапа: ' + e.message; }
+  };
+
+  document.getElementById('btn-dl-backup').onclick = async () => {
+    if (!curRouter) return;
+    try {
+      const r = await fetch(`${apiBase}/routers/${encodeURIComponent(curRouter.id)}/backups/latest`, {
+        headers: {'Authorization': 'Bearer ' + getTok()}
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const blob = await r.blob();
+      const cd = r.headers.get('Content-Disposition') || '';
+      const m = cd.match(/filename="([^"]+)"/);
+      const fname = m ? m[1] : `${curRouter.id}-backup.tar.gz`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fname;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      showToast(`⬇️ Скачиваю ${fname}`);
+    } catch(e) { showToast('❌ ' + e.message); }
   };
 
   document.getElementById('btn-bind').onclick = async () => {
@@ -441,6 +647,8 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       out.textContent = `🔗 Одноразовая ссылка для ${curRouter.id} (7 дней):\n\n${url}`;
       if (navigator.share && url) {
         try { await navigator.share({title: 'WrtDesk — привязка роутера', text: `Ссылка для привязки роутера ${curRouter.id}:`, url}); } catch(_) {}
+      } else {
+        showToast('🔗 Ссылка создана');
       }
     } catch(e) { out.textContent = '❌ Ошибка: ' + e.message; }
   };
@@ -453,15 +661,21 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
     try {
       const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/action`, {action: 'reboot'}, 15000);
       out.textContent = formatActionRes('reboot', res);
+      showToast('⚠️ Команда перезагрузки отправлена');
     } catch(e) { out.textContent = '❌ Ошибка: ' + e.message; }
   };
 
   document.getElementById('btn-copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(document.getElementById('d-out').textContent); } catch(_) {}
+    try {
+      await navigator.clipboard.writeText(document.getElementById('d-out').textContent);
+      showToast('📋 Скопировано в буфер');
+    } catch(_) {}
   };
   document.getElementById('btn-back').onclick = () => {
-    document.getElementById('view-detail').classList.add('hidden');
-    document.getElementById('view-fleet').classList.remove('hidden');
+    withTransition(() => {
+      document.getElementById('view-detail').classList.add('hidden');
+      document.getElementById('view-fleet').classList.remove('hidden');
+    });
   };
   document.getElementById('btn-refresh').onclick = loadFleet;
   document.getElementById('search').oninput = renderFleet;
@@ -475,16 +689,17 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
   });
   document.getElementById('btn-settings').onclick = () => {
     document.getElementById('inp-token').value = getTok();
-    document.getElementById('modal-auth').classList.add('open');
+    dlgAuth.showModal();
   };
-  document.getElementById('btn-auth-cancel').onclick = () => document.getElementById('modal-auth').classList.remove('open');
+  document.getElementById('btn-auth-cancel').onclick = () => dlgAuth.close();
   document.getElementById('btn-auth-save').onclick = () => {
     localStorage.setItem(KEY_TOK, document.getElementById('inp-token').value.trim());
-    document.getElementById('modal-auth').classList.remove('open');
+    dlgAuth.close();
+    showToast('✅ Токен сохранён');
     loadFleet();
   };
   document.getElementById('btn-audit').onclick = async () => {
-    document.getElementById('modal-audit').classList.add('open');
+    dlgAudit.showModal();
     const body = document.getElementById('audit-body');
     body.textContent = '⏳ Загружаю журнал...';
     try {
@@ -495,7 +710,7 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
         : 'Журнал пока пуст.';
     } catch(e) { body.textContent = '❌ ' + e.message; }
   };
-  document.getElementById('btn-audit-close').onclick = () => document.getElementById('modal-audit').classList.remove('open');
+  document.getElementById('btn-audit-close').onclick = () => dlgAudit.close();
 
   loadFleet();
 })();
