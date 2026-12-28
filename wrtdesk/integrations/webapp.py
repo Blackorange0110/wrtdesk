@@ -352,6 +352,7 @@ dialog::backdrop{background:rgba(3,7,18,.72);backdrop-filter:blur(6px);-webkit-b
 (function(){
   const KEY_TOK = 'wrtdesk_api_token';
   const apiBase = location.pathname.replace(/\/app\/?$/, '');
+  let sshJump = '';
   let allRouters = [];
   let curFilter = 'all';
   let curRouter = null;
@@ -476,7 +477,8 @@ dialog::backdrop{background:rgba(3,7,18,.72);backdrop-filter:blur(6px);-webkit-b
       animateNum(document.getElementById('st-own'), s.owners ?? 0);
       const hhmm = new Date().toTimeString().slice(0,5);
       dot.className = (s.problems || s.offline) ? 'dot warn' : 'dot';
-      sub.textContent = `${d.brand || 'WrtDesk'} · обновлено в ${hhmm}`;
+      sshJump = d.ssh_jump || '';
+    sub.textContent = `${d.brand || 'WrtDesk'} · обновлено в ${hhmm}`;
       allRouters = d.routers || [];
       renderFleet();
     } catch(e) {
@@ -645,7 +647,7 @@ dialog::backdrop{background:rgba(3,7,18,.72);backdrop-filter:blur(6px);-webkit-b
   document.getElementById('btn-ssh-cmd').onclick = () => {
     if (!curRouter) return;
     const p = curRouter.ssh_port || 22;
-    const cmd = `ssh -J root@YOUR_SERVER -p ${p} -L 8080:127.0.0.1:80 root@127.0.0.1`;
+    const cmd = `ssh -J ${sshJump || 'root@YOUR_SERVER'} -p ${p} -L 8080:127.0.0.1:80 root@127.0.0.1`;
     navigator.clipboard?.writeText(cmd).then(() => {
       showToast('📋 Команда SSH/LuCI скопирована');
     }).catch(() => {});

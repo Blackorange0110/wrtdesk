@@ -25,3 +25,12 @@ android/keystore.properties
 *.jks
 *.keystore
 *.apk
+
+# Internal agent memory (private, never publish)
+STATE.md
+PROGRESS.log
+CHECKPOINT.md
+BACKLOG.md
+DECISIONS.md
+evidence/
+backups/

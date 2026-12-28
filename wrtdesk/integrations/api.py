@@ -31,6 +31,16 @@ if TYPE_CHECKING:
 log = logging.getLogger("wrtdesk.integration")
 
 
+def _ssh_jump_spec(prov: dict) -> str:
+    """Build `user@host[:port]` jump-host spec from agent_provisioning (empty if not configured)."""
+    host = str(prov.get("server_host") or "").strip()
+    if not host:
+        return ""
+    user = str(prov.get("server_user") or "root").strip()
+    port = int(prov.get("server_ssh_port") or 22)
+    return f"{user}@{host}" + (f":{port}" if port != 22 else "")
+
+
 def sign_webhook_payload(secret: str, timestamp: str, body_bytes: bytes) -> str:
     msg = f"{timestamp}.".encode("utf-8") + body_bytes
     digest = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
@@ -348,6 +358,7 @@ class IntegrationApiServer:
                         {
                             "ok": True,
                             "brand": bot.cfg.brand_name,
+                            "ssh_jump": _ssh_jump_spec(bot.cfg.raw.get("agent_provisioning") or {}),
                             "summary": {
                                 "total": len(items),
                                 "online": on_cnt,
