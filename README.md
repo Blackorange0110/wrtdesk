@@ -38,10 +38,14 @@
 
 ---
 
-## 📚 Документация
+## 📚 Документация / Documentation
 
-- 📘 **[Полное руководство (RU) — docs/MANUAL.md](docs/MANUAL.md)**: архитектура, установка сервера (Docker / systemd), конфиг Nginx HTTPS, `/addrouter`, `/rebind`, бэкапы, Android APK, Apple PWA и FAQ.
-- 🔌 **[REST API и вебхуки (EN) — docs/INTEGRATION.md](docs/INTEGRATION.md)**: интеграция с Remnashop, Bedolaga, n8n и любыми продажными ботами (примеры на Python и Node.js).
+- 📘 **Руководство / Manual:**
+  - 🇷🇺 [Русский — docs/MANUAL.md](docs/MANUAL.md)
+  - 🇬🇧 [English — docs/MANUAL.en.md](docs/MANUAL.en.md)
+  - 🇨🇳 [中文 — docs/MANUAL.zh.md](docs/MANUAL.zh.md)
+  - 🇸🇦 [العربية — docs/MANUAL.ar.md](docs/MANUAL.ar.md)
+- 🔌 **[REST API & Webhooks — docs/INTEGRATION.md](docs/INTEGRATION.md)**: интеграция с Remnashop, Bedolaga, n8n и любыми продажными ботами (примеры на Python и Node.js).
 
 ---
 
