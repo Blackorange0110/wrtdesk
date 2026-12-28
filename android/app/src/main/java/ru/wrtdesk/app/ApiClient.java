@@ -76,6 +76,11 @@ public final class ApiClient {
         return request("POST", "/api/v1/bind-link", body, 10000);
     }
 
+    public JSONObject createBackup(String routerId) throws Exception {
+        String enc = URLEncoder.encode(routerId, "UTF-8");
+        return request("POST", "/api/v1/routers/" + enc + "/backup", new JSONObject(), 45000);
+    }
+
     public JSONObject testConnection(String baseUrl, String token) throws Exception {
         String cleanUrl = baseUrl == null ? "" : baseUrl.trim();
         while (cleanUrl.endsWith("/")) {

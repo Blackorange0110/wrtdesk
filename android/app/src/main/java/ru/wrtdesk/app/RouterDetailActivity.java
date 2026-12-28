@@ -173,21 +173,29 @@ public class RouterDetailActivity extends Activity {
 
         // Section 3: Client & Device
         content.addView(UiKit.sectionHeader(this, "Клиент и устройство"));
-        LinearLayout lastRow = new LinearLayout(this);
-        lastRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout clientRow = new LinearLayout(this);
+        clientRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView btnBackup = UiKit.pillButton(this, "💾 Бэкап OpenWrt", UiKit.CARD_BG, UiKit.TEXT_PRIMARY);
+        LinearLayout.LayoutParams bkpLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        bkpLp.rightMargin = UiKit.dp(this, 8);
+        btnBackup.setLayoutParams(bkpLp);
+        btnBackup.setOnClickListener(v -> triggerBackup());
+        clientRow.addView(btnBackup);
 
         TextView btnBind = UiKit.pillButton(this, "🔗 Ссылка клиенту", UiKit.CARD_BG, UiKit.ACCENT_BLUE);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        blp.rightMargin = UiKit.dp(this, 8);
-        btnBind.setLayoutParams(blp);
+        btnBind.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         btnBind.setOnClickListener(v -> generateBindLink());
-        lastRow.addView(btnBind);
+        clientRow.addView(btnBind);
+        content.addView(clientRow);
 
-        TextView btnReboot = UiKit.pillButton(this, "⚠️ Перезагрузка", Color.parseColor("#3B1519"), UiKit.ACCENT_RED);
-        btnReboot.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView btnReboot = UiKit.pillButton(this, "⚠️ Перезагрузка роутера", Color.parseColor("#3B1519"), UiKit.ACCENT_RED);
+        LinearLayout.LayoutParams rebLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rebLp.topMargin = UiKit.dp(this, 8);
+        btnReboot.setLayoutParams(rebLp);
         btnReboot.setOnClickListener(v -> confirmReboot());
-        lastRow.addView(btnReboot);
-        content.addView(lastRow);
+        content.addView(btnReboot);
 
         // Output header + copy button
         LinearLayout outHead = new LinearLayout(this);
@@ -376,6 +384,19 @@ public class RouterDetailActivity extends Activity {
                     });
                 })
                 .show();
+    }
+
+    private void triggerBackup() {
+        outputBox.setText("⏳ Снимаю бэкап OpenWrt (sysupgrade -b)...");
+        exec.execute(() -> {
+            try {
+                JSONObject res = api.createBackup(routerId);
+                String summ = res.optString("summary", "Бэкап создан");
+                mainHandler.post(() -> outputBox.setText("✅ " + summ + "\n\nАрхив сохранён на сервере (ротация 5 шт.)."));
+            } catch (Exception e) {
+                mainHandler.post(() -> outputBox.setText("❌ Ошибка бэкапа: " + e.getMessage()));
+            }
+        });
     }
 
     private void confirmReboot() {

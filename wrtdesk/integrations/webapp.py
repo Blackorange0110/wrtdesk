@@ -177,9 +177,10 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
 
     <div class="sec">Клиент и устройство</div>
     <div class="grid2">
+      <button class="btn" id="btn-backup">💾 Бэкап OpenWrt</button>
       <button class="btn btn-blue" id="btn-bind">🔗 Ссылка клиенту</button>
-      <button class="btn btn-red" id="btn-reboot">⚠️ Перезагрузка</button>
     </div>
+    <button class="btn btn-red" style="width:100%" id="btn-reboot">⚠️ Перезагрузка</button>
 
     <div class="out-head">
       <span class="sec" style="margin:0">Результат</span>
@@ -417,6 +418,16 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/action`, {action: 'route_check', domain: dom}, 20000);
       out.textContent = formatActionRes('route_check', res);
     } catch(e) { out.textContent = '❌ Ошибка: ' + e.message; }
+  };
+
+  document.getElementById('btn-backup').onclick = async () => {
+    if (!curRouter) return;
+    const out = document.getElementById('d-out');
+    out.textContent = `⏳ Снимаю бэкап OpenWrt (sysupgrade -b) с ${curRouter.id}...`;
+    try {
+      const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/backup`, {}, 45000);
+      out.textContent = `✅ ${res.summary || 'Бэкап создан'}\nФайл сохранён на сервере (ротация 5 шт.).`;
+    } catch(e) { out.textContent = '❌ Ошибка бэкапа: ' + e.message; }
   };
 
   document.getElementById('btn-bind').onclick = async () => {

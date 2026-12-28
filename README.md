@@ -50,7 +50,13 @@
 
 ---
 
-## 🚀 Быстрый старт
+## 🚀 Быстрый старт (в 1 команду)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Blackorange0110/wrtdesk/main/scripts/install.sh | sudo bash
+```
+
+Или вручную:
 
 ```bash
 git clone https://github.com/Blackorange0110/wrtdesk.git /opt/wrtdesk-bot

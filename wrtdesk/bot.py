@@ -887,6 +887,20 @@ class WrtDeskBot:
             self.tg.send_msg(chat_id, f"<pre>{html.escape(out)}</pre>", reply_markup=self.admin_router_kb(rid_r), thread_id=thread_id)
             return True
 
+        if cmd_text.startswith("/switch"):
+            parts = cmd_text.split(None, 3)
+            if len(parts) < 4:
+                self.tg.send_msg(chat_id, "Использование: <code>/switch &lt;router_id&gt; &lt;group&gt; &lt;node&gt;</code>\nПереключает активный узел в Clash API (:9090).", thread_id=thread_id)
+                return True
+            rid_s, grp_s, node_s = parts[1].strip(), parts[2].strip(), parts[3].strip()
+            if rid_s not in self.inventory.list_routers():
+                self.tg.send_msg(chat_id, f"❌ Роутер <code>{html.escape(rid_s)}</code> не найден.", thread_id=thread_id)
+                return True
+            ok, out = self.diag.switch_proxy_node(rid_s, grp_s, node_s)
+            self.storage.log_audit(uid, rid_s, "proxy_switch", ok, f"{grp_s} -> {node_s}")
+            self.tg.send_msg(chat_id, f"{'✅' if ok else '❌'} <code>{html.escape(out)}</code>", reply_markup=self.admin_router_kb(rid_s), thread_id=thread_id)
+            return True
+
         if cmd_text.startswith("/rebind"):
             parts = cmd_text.split()
             if len(parts) < 3:
@@ -1520,6 +1534,31 @@ class WrtDeskBot:
                 rep = self.check_expiring_subs(notify_clients=True)
                 if "Истекающие подписки" in rep:
                     self.tg.send_msg(grp, rep)
+
+            if bool(sched.get("auto_backup_enabled", False)):
+                bk_day = int(sched.get("weekly_backup_day", 6))  # 6 = Sunday
+                bk_hour = int(sched.get("weekly_backup_hour", 4))
+                week_tag = now_local.strftime("%Y-W%W")
+                if now_local.weekday() == bk_day and now_local.hour == bk_hour and self.storage.get_setting("last_weekly_backup") != week_tag:
+                    self.storage.set_setting("last_weekly_backup", week_tag)
+                    ok_cnt, total_on, failed = self.run_fleet_backup()
+                    summary = f"💾 <b>Плановый бэкап парка ({week_tag}):</b> {ok_cnt}/{total_on} OK"
+                    if failed:
+                        summary += f"\n⚠️ Ошибки: <code>{html.escape(', '.join(failed[:10]))}</code>"
+                    self.tg.send_msg(grp, summary)
+
+    def run_fleet_backup(self) -> tuple[int, int, list[str]]:
+        routers = [r for r in self.inventory.list_routers().values() if r.online]
+        ok_cnt = 0
+        failed: list[str] = []
+        for r in routers:
+            ok, _, summ = self.diag.backup_router(r.id, self.cfg.data_dir / "backups")
+            self.storage.log_audit(0, r.id, "auto_backup", ok, summ[:200])
+            if ok:
+                ok_cnt += 1
+            else:
+                failed.append(r.id)
+        return ok_cnt, len(routers), failed
 
     def _monitor_loop(self) -> None:
         interval = max(30, int(self.cfg.raw.get("scheduler", {}).get("monitor_interval_sec", 300)))

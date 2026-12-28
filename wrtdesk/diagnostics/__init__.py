@@ -306,6 +306,34 @@ class DiagnosticEngine:
             return True, "Clash API активен, но активных прокси-групп (URLTest/Selector) не найдено."
         return True, f"🌐 Прокси-группы ({router_id}):\n" + "\n".join(groups[:25])
 
+    def switch_proxy_node(self, router_id: str, group: str, node: str) -> tuple[bool, str]:
+        grp = (group or "").strip()
+        nd = (node or "").strip()
+        if not grp or not nd or "\n" in grp or "\n" in nd or len(grp) > 120 or len(nd) > 160:
+            return False, "Некорректное имя группы или узла."
+        import urllib.parse
+        enc_grp = urllib.parse.quote(grp, safe="")
+        payload_json = json.dumps({"name": nd}, ensure_ascii=False).replace("'", "'\"'\"'")
+        script = (
+            "sec=$(sed -n 's/.*\"clash_api_secret\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' /etc/tachyon/tachyon.json 2>/dev/null | head -n1); "
+            "if [ -z \"$sec\" ]; then sec=$(sed -n 's/.*\"secret\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' /etc/sing-box/config.json 2>/dev/null | head -n1); fi; "
+            "lan=$(uci -q get network.lan.ipaddr 2>/dev/null || echo ''); "
+            "for h in 127.0.0.1 $lan; do "
+            f"  if [ -n \"$sec\" ]; then "
+            f"    code=$(curl -s -o /dev/null -w '%{{http_code}}' --max-time 5 -X PUT -H \"Authorization: Bearer $sec\" -H 'Content-Type: application/json' -d '{payload_json}' \"http://${{h}}:9090/proxies/{enc_grp}\" 2>/dev/null || echo 000); "
+            f"  else "
+            f"    code=$(curl -s -o /dev/null -w '%{{http_code}}' --max-time 5 -X PUT -H 'Content-Type: application/json' -d '{payload_json}' \"http://${{h}}:9090/proxies/{enc_grp}\" 2>/dev/null || echo 000); "
+            f"  fi; "
+            "  if [ \"$code\" = '204' ] || [ \"$code\" = '200' ]; then echo \"SWITCHED:$code\"; exit 0; fi; "
+            "  if [ \"$code\" != '000' ]; then echo \"HTTP_$code\"; exit 1; fi; "
+            "done; "
+            "echo 'NO_CLASH_API'; exit 1"
+        )
+        ok, out = self._run_remote(router_id, "proxy_switch", script, timeout=12)
+        if ok and "SWITCHED:" in out:
+            return True, f"✅ Группа {grp} переключена на: {nd}"
+        return False, f"Не удалось переключить {grp} → {nd}: {out}"
+
     def check_domain_route(self, router_id: str, domain: str) -> tuple[bool, str]:
         dom = (domain or "").strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0].split(":")[0]
         if not SAFE_DOMAIN_RE.match(dom):

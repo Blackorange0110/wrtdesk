@@ -463,6 +463,13 @@ class IntegrationApiServer:
                         ok, out = bot.diag.get_proxy_nodes(rid)
                         self._send(200, {"ok": ok, "action": action, "output": out})
                         return
+                    if action == "proxy_switch":
+                        grp_n = str(body.get("group") or "").strip()
+                        nd_n = str(body.get("node") or "").strip()
+                        ok, out = bot.diag.switch_proxy_node(rid, grp_n, nd_n)
+                        bot.storage.log_audit(0, rid, "api:proxy_switch", ok, f"{grp_n}->{nd_n}"[:200])
+                        self._send(200, {"ok": ok, "action": action, "output": out})
+                        return
                     if action == "route_check":
                         dom = str(body.get("domain") or "").strip()
                         ok, out = bot.diag.check_domain_route(rid, dom)
