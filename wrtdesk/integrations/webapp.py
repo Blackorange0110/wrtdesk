@@ -502,7 +502,10 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
           <div class="d-sub" id="d-sub">OpenWrt</div>
         </div>
       </div>
-      <div id="d-badges" class="d-pills"></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div id="d-badges" class="d-pills"></div>
+        <button class="ibtn" id="btn-d-refresh" title="Обновить карточку"><svg class="ico" id="ico-d-ref" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+      </div>
     </div>
 
     <div class="panel-grid">
@@ -1003,21 +1006,45 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
     });
   }
 
+  let rebootPollTimer = null;
+
+  function renderDetailHeader(r, overrideStatus){
+    document.getElementById('d-name').textContent = r.name || r.id;
+    document.getElementById('d-sub').textContent = `${r.model || 'OpenWrt'} · ${r.release || '—'}`;
+    const led = overrideStatus ? '#F59E0B' : (!r.online ? '#F43F5E' : (r.problem ? '#F59E0B' : '#10B981'));
+    document.getElementById('d-ava').innerHTML = routerAvatarSvg(r.model, r.id, led);
+    const eb = overrideStatus || routerEngineBadge(r);
+    const b = [`<span class="c-status ${eb.cls}"><span class="dot-sm" style="background:currentColor"></span>${esc(eb.txt)}</span>`];
+    if (r.online && !overrideStatus) b.push(`<span class="pill num">${fmtUptime(r.uptime)}</span>`);
+    if (r.temp && r.temp !== '—') b.push(`<span class="pill num" style="color:${tempColor(parseTemp(r.temp))}">${esc(r.temp)}</span>`);
+    document.getElementById('d-badges').innerHTML = b.join('');
+  }
+
+  async function refreshCurrentRouter(){
+    if (!curRouter) return null;
+    const ico = document.getElementById('ico-d-ref');
+    ico.classList.add('spinning');
+    try {
+      const d = await api('GET', `/routers/${encodeURIComponent(curRouter.id)}/status`, null, 10000);
+      if (d && d.router) {
+        curRouter = {...curRouter, ...d.router};
+        const idx = allRouters.findIndex(x => x.id === curRouter.id);
+        if (idx >= 0) allRouters[idx] = curRouter;
+        renderDetailHeader(curRouter);
+        return curRouter;
+      }
+    } catch(_) {} finally { ico.classList.remove('spinning'); }
+    return null;
+  }
+
   function openDetail(r){
+    if (rebootPollTimer) { clearInterval(rebootPollTimer); rebootPollTimer = null; }
     curRouter = r;
     withTransition(() => {
       document.getElementById('view-fleet').classList.add('hidden');
       document.getElementById('view-detail').classList.remove('hidden');
       document.getElementById('btn-dl-backup').classList.add('hidden');
-      document.getElementById('d-name').textContent = r.name || r.id;
-      document.getElementById('d-sub').textContent = `${r.model || 'OpenWrt'} · ${r.release || '—'}`;
-      const led = !r.online ? '#F43F5E' : (r.problem ? '#F59E0B' : '#10B981');
-      document.getElementById('d-ava').innerHTML = routerAvatarSvg(r.model, r.id, led);
-      const eb = routerEngineBadge(r);
-      const b = [`<span class="c-status ${eb.cls}"><span class="dot-sm" style="background:currentColor"></span>${esc(eb.txt)}</span>`];
-      if (r.online) b.push(`<span class="pill num">${fmtUptime(r.uptime)}</span>`);
-      if (r.temp && r.temp !== '—') b.push(`<span class="pill num" style="color:${tempColor(parseTemp(r.temp))}">${esc(r.temp)}</span>`);
-      document.getElementById('d-badges').innerHTML = b.join('');
+      renderDetailHeader(r);
       document.getElementById('d-out').textContent = T('out_def');
     });
     window.scrollTo({top:0, behavior:'smooth'});
@@ -1137,20 +1164,54 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
 
   document.getElementById('btn-reboot').onclick = async () => {
     if (!curRouter) return;
-    if (!confirm(`Reboot ${curRouter.id}? Offline ~1-2 min.`)) return;
+    if (!confirm(curLang==='en' ? `Reboot ${curRouter.id}? Offline ~1-2 min.` : `Перезагрузить ${curRouter.id}? Роутер будет недоступен ~1–2 мин.`)) return;
+    const prevUptime = curRouter.uptime || 0;
+    const targetId = curRouter.id;
     const out = document.getElementById('d-out');
-    out.textContent = 'Sending reboot...';
+    const rebLbl = curLang === 'en' ? 'Rebooting...' : 'Перезагрузка...';
+    out.textContent = curLang === 'en' ? 'Sending reboot...' : 'Отправляю команду перезагрузки...';
+    renderDetailHeader(curRouter, {cls:'warn', txt: rebLbl});
     try {
-      const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/action`, {action: 'reboot'}, 15000);
-      out.textContent = formatActionRes('reboot', res);
-      showToast('Reboot sent');
-    } catch(e) { out.textContent = 'Error: ' + e.message; }
+      const res = await api('POST', `/routers/${encodeURIComponent(targetId)}/action`, {action: 'reboot'}, 15000);
+      out.textContent = formatActionRes('reboot', res) + '\n' + (curLang === 'en' ? 'Waiting for router to come back online...' : 'Ожидаю возврата роутера в сеть...');
+      showToast(rebLbl);
+      if (rebootPollTimer) clearInterval(rebootPollTimer);
+      let ticks = 0;
+      rebootPollTimer = setInterval(async () => {
+        ticks++;
+        if (!curRouter || curRouter.id !== targetId || ticks > 30) {
+          clearInterval(rebootPollTimer); rebootPollTimer = null;
+          if (curRouter && curRouter.id === targetId) refreshCurrentRouter();
+          return;
+        }
+        renderDetailHeader(curRouter, {cls:'warn', txt: `${rebLbl} (${ticks * 5}s)`});
+        try {
+          const d = await api('GET', `/routers/${encodeURIComponent(targetId)}/status`, null, 8000);
+          const nr = d && d.router;
+          if (nr && nr.online && ((prevUptime > 60 && nr.uptime < prevUptime) || (nr.uptime > 0 && nr.uptime < 120 && ticks >= 3))) {
+            clearInterval(rebootPollTimer); rebootPollTimer = null;
+            curRouter = {...curRouter, ...nr};
+            const idx = allRouters.findIndex(x => x.id === curRouter.id);
+            if (idx >= 0) allRouters[idx] = curRouter;
+            renderDetailHeader(curRouter);
+            out.textContent += '\n' + (curLang === 'en' ? `[ONLINE] Back online (uptime ${fmtUptime(nr.uptime)}, ${nr.temp || '—'})` : `[ONLINE] Роутер вернулся в сеть (аптайм ${fmtUptime(nr.uptime)}, ${nr.temp || '—'})`);
+            showToast(curLang === 'en' ? 'Router is back online' : 'Роутер вернулся в сеть');
+          }
+        } catch(_) {}
+      }, 5000);
+    } catch(e) {
+      renderDetailHeader(curRouter);
+      out.textContent = 'Error: ' + e.message;
+    }
   };
+
+  document.getElementById('btn-d-refresh').onclick = () => refreshCurrentRouter();
 
   document.getElementById('btn-copy').onclick = async () => {
     try { await navigator.clipboard.writeText(document.getElementById('d-out').textContent); showToast('Copied'); } catch(_) {}
   };
   document.getElementById('btn-back').onclick = () => {
+    if (rebootPollTimer) { clearInterval(rebootPollTimer); rebootPollTimer = null; }
     withTransition(() => {
       document.getElementById('view-detail').classList.add('hidden');
       document.getElementById('view-fleet').classList.remove('hidden');
