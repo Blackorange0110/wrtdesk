@@ -126,7 +126,7 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       <div class="stat"><div class="stat-v" style="color:var(--blue)" id="st-own">0</div><div class="stat-l">Клиенты</div></div>
     </div>
 
-    <input class="search" id="search" type="search" placeholder="🔍 Поиск роутера по имени или модели...">
+    <input class="search" id="search" name="router_filter" type="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="🔍 Поиск роутера по имени или модели...">
 
     <div class="filters">
       <div class="chip active" data-f="all">Все</div>
@@ -195,7 +195,7 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
   <div class="modal">
     <h2>⚙️ Подключение к WrtDesk</h2>
     <p>Введите секретный токен (<code>WRTDESK_INTEGRATION_TOKEN</code>) или откройте готовую ссылку из админки бота.</p>
-    <input class="search" id="inp-token" type="password" placeholder="Вставьте токен...">
+    <input class="search" id="inp-token" name="wrtdesk_bearer_token" type="password" autocomplete="new-password" placeholder="Вставьте токен...">
     <div class="grid2" style="margin-top:8px;margin-bottom:0">
       <button class="btn" id="btn-auth-cancel">Отмена</button>
       <button class="btn btn-blue" id="btn-auth-save">Сохранить</button>
@@ -294,11 +294,12 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
       allRouters = d.routers || [];
       renderFleet();
     } catch(e) {
-      sub.textContent = '❌ Нет связи с сервером';
+      const isAuth = String(e.message || '').includes('401');
+      sub.textContent = isAuth ? '🔑 Нужен токен доступа' : '❌ Нет связи с сервером';
       document.getElementById('fleet-list').innerHTML =
-        `<div class="empty"><div style="font-size:32px;margin-bottom:8px">📡</div>` +
-        `<div style="font-weight:700;margin-bottom:6px">Нет связи с сервером WrtDesk</div>` +
-        `<div style="font-size:13px;color:var(--sub);margin-bottom:14px">${esc(e.message)}</div>` +
+        `<div class="empty"><div style="font-size:32px;margin-bottom:8px">${isAuth ? '🔑' : '📡'}</div>` +
+        `<div style="font-weight:700;margin-bottom:6px">${isAuth ? 'Требуется авторизация' : 'Нет связи с сервером WrtDesk'}</div>` +
+        `<div style="font-size:13px;color:var(--sub);margin-bottom:14px">${isAuth ? 'Откройте готовую ссылку из команды /mobile в личном чате с ботом или вставьте токен в настройках.' : esc(e.message)}</div>` +
         `<div class="grid2"><button class="btn btn-primary" onclick="location.reload()">🔄 Повторить</button>` +
         `<button class="btn" id="btn-err-set">⚙️ Настройки</button></div></div>`;
       const b = document.getElementById('btn-err-set');
