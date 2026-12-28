@@ -1,6 +1,6 @@
 # 📘 WrtDesk Complete User & Administrator Manual
 
-🇷🇺 [Русский](MANUAL.md) | 🇬🇧 **English** | 🇨🇳 [中文](MANUAL.zh.md) | 🇸🇦 [العربية](MANUAL.ar.md)
+🇷🇺 [Русский](MANUAL.md) | 🇬🇧 **English** | 🇨🇳 [中文](MANUAL.zh.md) | 🇸🇦 [العربية](MANUAL.ar.md) | 🇹🇭 [ไทย](MANUAL.th.md)
 
 **WrtDesk** is a self-hosted, open-source (MIT) platform for monitoring, diagnosing, and supporting OpenWrt router fleets.
 

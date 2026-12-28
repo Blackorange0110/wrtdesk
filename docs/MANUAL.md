@@ -1,6 +1,6 @@
 # 📘 Полное руководство пользователя и администратора WrtDesk
 
-🇷🇺 **Русский** | 🇬🇧 [English](MANUAL.en.md) | 🇨🇳 [中文](MANUAL.zh.md) | 🇸🇦 [العربية](MANUAL.ar.md)
+🇷🇺 **Русский** | 🇬🇧 [English](MANUAL.en.md) | 🇨🇳 [中文](MANUAL.zh.md) | 🇸🇦 [العربية](MANUAL.ar.md) | 🇹🇭 [ไทย](MANUAL.th.md)
 
 **WrtDesk** — автономная self-hosted платформа (лицензия MIT) для мониторинга, диагностики и клиентской поддержки парков OpenWrt-роутеров.
 

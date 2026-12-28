@@ -1,6 +1,6 @@
 # 📘 الدليل الشامل للمستخدم والمدير — WrtDesk
 
-🇷🇺 [Русский](MANUAL.md) | 🇬🇧 [English](MANUAL.en.md) | 🇨🇳 [中文](MANUAL.zh.md) | 🇸🇦 **العربية**
+🇷🇺 [Русский](MANUAL.md) | 🇬🇧 [English](MANUAL.en.md) | 🇨🇳 [中文](MANUAL.zh.md) | 🇸🇦 **العربية** | 🇹🇭 [ไทย](MANUAL.th.md)
 
 **WrtDesk** هي منصة مفتوحة المصدر (برخصة MIT) ومستضافة ذاتياً (Self-hosted) لمراقبة وتشخيص ودعم أسطول أجهزة توجيه OpenWrt عبر Telegram.
 

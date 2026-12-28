@@ -1,6 +1,6 @@
 # 📘 WrtDesk 完整用户与管理员指南
 
-🇷🇺 [Русский](MANUAL.md) | 🇬🇧 [English](MANUAL.en.md) | 🇨🇳 **中文** | 🇸🇦 [العربية](MANUAL.ar.md)
+🇷🇺 [Русский](MANUAL.md) | 🇬🇧 [English](MANUAL.en.md) | 🇨🇳 **中文** | 🇸🇦 [العربية](MANUAL.ar.md) | 🇹🇭 [ไทย](MANUAL.th.md)
 
 **WrtDesk** 是一个开源（MIT 协议）、可自托管（Self-hosted）的 OpenWrt 路由器集群监控、诊断与 Telegram 客户支持一体化平台。
 
