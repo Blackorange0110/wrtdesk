@@ -2,9 +2,14 @@
 from __future__ import annotations
 
 import html
+import io
 import json
+import os
 import re
 import subprocess
+import tarfile
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from ..config import AppConfig, is_valid_router_id
@@ -64,6 +69,85 @@ class DiagnosticEngine:
             return False, "Не найден бинарник ssh (openssh-client)"
         except Exception as e:
             return False, str(e)
+
+    def _ssh_exec_bytes(self, router: RouterRecord, script: str, timeout: int = 35) -> tuple[bool, bytes, str]:
+        if not router.host or not router.port:
+            return False, b"", "Не заданы SSH host/port роутера"
+        ssh_key = router.ssh_key or str(self.ssh_cfg.get("default_key") or "")
+        strict = str(self.ssh_cfg.get("strict_host_key_checking") or "accept-new")
+        conn_timeout = int(self.ssh_cfg.get("connect_timeout_sec", 6))
+
+        cmd = [
+            "ssh",
+            "-o", f"ConnectTimeout={conn_timeout}",
+            "-o", "BatchMode=yes",
+            "-o", f"StrictHostKeyChecking={strict}",
+            "-p", str(router.port),
+        ]
+        if ssh_key:
+            cmd.extend(["-i", ssh_key])
+        cmd.extend([f"{router.user or 'root'}@{router.host}", script])
+
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+            err = (proc.stderr or b"").decode("utf-8", "replace").strip()
+            if proc.returncode != 0:
+                return False, b"", err or f"exit {proc.returncode}"
+            return True, proc.stdout or b"", err
+        except subprocess.TimeoutExpired:
+            return False, b"", "Таймаут снятия бэкапа с роутера"
+        except FileNotFoundError:
+            return False, b"", "Не найден бинарник ssh (openssh-client)"
+        except Exception as e:
+            return False, b"", str(e)
+
+    def backup_router(self, router_id: str, backup_root: Path, *, keep: int = 5) -> tuple[bool, Path | None, str]:
+        if not is_valid_router_id(router_id):
+            return False, None, "Некорректный ID роутера"
+        router = self.inventory.get_router(router_id)
+        if not router:
+            return False, None, "Роутер не найден в инвентаре"
+        ok, raw, err = self._ssh_exec_bytes(router, "sysupgrade -b -", timeout=40)
+        if not ok:
+            return False, None, f"Ошибка sysupgrade -b: {err}"
+        if len(raw) < 32:
+            return False, None, "Получен пустой архив бэкапа"
+        try:
+            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+                members = tf.getnames()
+        except Exception as e:
+            return False, None, f"Архив повреждён (невалидный tar.gz): {e}"
+
+        rdir = Path(backup_root) / router_id
+        rdir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        out_path = rdir / f"{router_id}-{ts}.tar.gz"
+        out_path.write_bytes(raw)
+        if os.name != "nt":
+            try:
+                os.chmod(out_path, 0o600)
+            except OSError:
+                pass
+
+        # Rotation: keep latest N archives per router
+        archives = sorted(rdir.glob(f"{router_id}-*.tar.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in archives[max(1, int(keep)) :]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+
+        kb = max(1, round(len(raw) / 1024))
+        return True, out_path, f"Бэкап {out_path.name} ({kb} КБ, {len(members)} файлов)"
+
+    def get_latest_backup(self, router_id: str, backup_root: Path) -> Path | None:
+        if not is_valid_router_id(router_id):
+            return None
+        rdir = Path(backup_root) / router_id
+        if not rdir.is_dir():
+            return None
+        archives = sorted(rdir.glob(f"{router_id}-*.tar.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+        return archives[0] if archives else None
 
     def _run_remote(self, router_id: str, action: str, script: str, *, timeout: int = 20, **_: Any) -> tuple[bool, str]:
         if not is_valid_router_id(router_id):

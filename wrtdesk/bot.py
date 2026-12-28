@@ -55,6 +55,7 @@ class WrtDeskBot:
 
         self._cooldowns: dict[tuple[str, str], float] = {}
         self._pending_broadcast: dict[str, tuple[str, float]] = {}
+        self._pending_rebind: dict[str, tuple[str, str, float]] = {}
         self._pending_add_router: dict[int, dict[str, Any]] = {}
         self._user_active_router: dict[int, str] = {}
         self._awaiting_support: set[int] = set()
@@ -193,11 +194,14 @@ class WrtDeskBot:
                     {"text": "📥 Списки", "callback_data": f"fix:lists:{router_id}"},
                 ]
             )
-        row3: list[dict[str, Any]] = [{"text": "🩺 Global Check", "callback_data": f"fix:gcheck:{router_id}"}]
+        rows.append(
+            [
+                {"text": "🩺 Global Check", "callback_data": f"fix:gcheck:{router_id}"},
+                {"text": "💾 Бэкап", "callback_data": f"fix:backup:{router_id}"},
+            ]
+        )
         if "split5g" in self.diag.enabled_actions:
-            row3.append({"text": "📶 Разделить 5G", "callback_data": f"fix:split5g:{router_id}"})
-        if row3:
-            rows.append(row3)
+            rows.append([{"text": "📶 Разделить 5G", "callback_data": f"fix:split5g:{router_id}"}])
         row4 = [{"text": "🔗 Ссылка привязки", "callback_data": f"adm:genbind:{router_id}"}]
         if self.billing_enabled:
             row4.append({"text": "⏳ Подписка", "callback_data": f"adm:rsub:{router_id}"})
@@ -883,6 +887,49 @@ class WrtDeskBot:
             self.tg.send_msg(chat_id, f"<pre>{html.escape(out)}</pre>", reply_markup=self.admin_router_kb(rid_r), thread_id=thread_id)
             return True
 
+        if cmd_text.startswith("/rebind"):
+            parts = cmd_text.split()
+            if len(parts) < 3:
+                self.tg.send_msg(chat_id, "Использование: <code>/rebind &lt;old_router_id&gt; &lt;new_router_id&gt;</code>\nАтомарно переносит владельца и подписку на новый роутер.", thread_id=thread_id)
+                return True
+            old_id, new_id = parts[1].strip(), parts[2].strip()
+            if old_id == new_id or not is_valid_router_id(old_id) or not is_valid_router_id(new_id):
+                self.tg.send_msg(chat_id, "❌ Укажите два разных корректных <code>router_id</code>.", thread_id=thread_id)
+                return True
+            if new_id not in self.inventory.list_routers():
+                self.tg.send_msg(chat_id, f"❌ Целевой роутер <code>{html.escape(new_id)}</code> не найден в инвентаре.", thread_id=thread_id)
+                return True
+            owners = self.storage.get_router_owners(old_id)
+            sub_row = self.storage.get_router_sub(old_id)
+            ext_row = self.storage.get_external_sub(old_id)
+            if not owners and not sub_row and not ext_row:
+                self.tg.send_msg(chat_id, f"ℹ️ На <code>{html.escape(old_id)}</code> нет привязанных клиентов и подписок.", thread_id=thread_id)
+                return True
+            now_ts = time.time()
+            self._pending_rebind = {k: v for k, v in self._pending_rebind.items() if now_ts - v[2] < 900}
+            rtok = secrets.token_hex(4)
+            self._pending_rebind[rtok] = (old_id, new_id, now_ts)
+            kb = {
+                "inline_keyboard": [
+                    [{"text": "✅ Перенести и уведомить клиента", "callback_data": f"rb:notify:{rtok}"}],
+                    [{"text": "✅ Перенести тихо", "callback_data": f"rb:silent:{rtok}"}, {"text": "❌ Отмена", "callback_data": f"rb:cancel:{rtok}"}],
+                ]
+            }
+            sub_lbl = "да" if (sub_row or ext_row) else "нет"
+            self.tg.send_msg(
+                chat_id,
+                f"🔄 <b>Перенос роутера</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"• Откуда: <code>{html.escape(old_id)}</code>\n"
+                f"• Куда: <code>{html.escape(new_id)}</code>\n"
+                f"• Владельцев к переносу: <b>{len(owners)}</b>\n"
+                f"• Подписка к переносу: <b>{sub_lbl}</b>\n\n"
+                f"Подтвердите перенос:",
+                reply_markup=kb,
+                thread_id=thread_id,
+            )
+            return True
+
         if cmd_text.startswith("/bind"):
             parts = cmd_text.split(None, 1)
             if len(parts) < 2:
@@ -1048,6 +1095,41 @@ class WrtDeskBot:
                     time.sleep(self.cfg.broadcast_delay_sec)
             kb = {"inline_keyboard": [[{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
             self.tg.edit_msg(chat_id, msg_id, f"✅ <b>Рассылка завершена</b>\nДоставлено: <b>{sent}/{len(uids)}</b> (заблокировали: {blocked}).", reply_markup=kb, thread_id=thread_id)
+        elif scope == "rb":
+            entry = self._pending_rebind.pop(rid, None)
+            if action == "cancel" or not entry or (time.time() - entry[2] > 900):
+                self.tg.answer_cb(cb_id, "Отменено или устарело")
+                self.tg.edit_msg(chat_id, msg_id, "❌ Перенос отменён (или истекло время подтверждения).", thread_id=thread_id)
+                return
+            old_id, new_id, _ = entry
+            res = self.storage.rebind_router(old_id, new_id)
+            self.storage.log_audit(uid, new_id, "rebind", bool(res.get("ok")), f"{old_id} -> {new_id}: {res.get('error') or 'ok'}")
+            if not res.get("ok"):
+                self.tg.answer_cb(cb_id, "Конфликт переноса", alert=True)
+                self.tg.edit_msg(chat_id, msg_id, f"❌ Не удалось перенести <code>{html.escape(old_id)}</code> → <code>{html.escape(new_id)}</code>:\n{html.escape(str(res.get('error') or ''))}", thread_id=thread_id)
+                return
+            notified = 0
+            if action == "notify":
+                for oid, _ in res.get("moved_owners") or []:
+                    self._user_active_router[oid] = new_id
+                    if self.tg.send_msg(
+                        oid,
+                        f"🔄 <b>Ваш роутер обновлён!</b>\nТеперь к вашему аккаунту привязан роутер <code>{html.escape(new_id)}</code>.",
+                        reply_markup=self.user_menu_kb(new_id, uid=oid),
+                    ).get("ok"):
+                        notified += 1
+            self.tg.answer_cb(cb_id, "Перенос выполнен")
+            kb = {"inline_keyboard": [[{"text": f"📡 Открыть {new_id}", "callback_data": f"adm:router:{new_id}"}, {"text": "🎛 В панель", "callback_data": "adm:menu:0"}]]}
+            self.tg.edit_msg(
+                chat_id,
+                msg_id,
+                f"✅ <b>Перенос завершён:</b> <code>{html.escape(old_id)}</code> → <code>{html.escape(new_id)}</code>\n"
+                f"• Владельцев перенесено: <b>{len(res.get('moved_owners') or [])}</b>"
+                + (f" (уведомлено: {notified})" if action == "notify" else "")
+                + f"\n• Подписка перенесена: <b>{'да' if (res.get('moved_sub') or res.get('moved_ext_sub')) else 'нет'}</b>",
+                reply_markup=kb,
+                thread_id=thread_id,
+            )
         elif scope == "fix":
             self._handle_fix_callback(cb_id, uid, chat_id, msg_id, thread_id, action, rid)
 
@@ -1324,6 +1406,22 @@ class WrtDeskBot:
             self.tg.answer_cb(cb_id, "Запускаю Global Check...")
             ok, out = self.diag.get_global_check(rid)
             self.tg.edit_msg(chat_id, msg_id, f"<pre>{html.escape(out)}</pre>", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
+        elif action == "backup":
+            self.tg.answer_cb(cb_id, "Снимаю бэкап OpenWrt...")
+            self.tg.edit_msg(chat_id, msg_id, f"💾 <b>Снимаю бэкап конфигурации <code>{html.escape(rid)}</code>...</b>", thread_id=thread_id)
+            ok, fp, summ = self.diag.backup_router(rid, self.cfg.data_dir / "backups")
+            self.storage.log_audit(uid, rid, "backup", ok, summ[:200])
+            if not ok or not fp:
+                self.tg.edit_msg(chat_id, msg_id, f"❌ <b>Бэкап <code>{html.escape(rid)}</code> не удался:</b>\n<code>{html.escape(summ)}</code>", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
+                return
+            doc_res = self.tg.send_document(
+                chat_id,
+                fp,
+                caption=f"💾 <b>Бэкап <code>{html.escape(rid)}</code></b>\n{html.escape(summ)}",
+                thread_id=thread_id,
+            )
+            note = "Архив отправлен в чат и сохранён на сервере (ротация 5 шт.)." if doc_res.get("ok") else f"Сохранён на сервере, но отправка в Telegram не удалась: {html.escape(str(doc_res.get('description') or ''))}"
+            self.tg.edit_msg(chat_id, msg_id, f"✅ <b>{html.escape(summ)}</b>\n{note}", reply_markup=self.admin_router_kb(rid), thread_id=thread_id)
         elif action == "split5g":
             self.tg.answer_cb(cb_id, "Разделяю 5 GHz...")
             ok, out = self.diag.repair_split5g(rid)

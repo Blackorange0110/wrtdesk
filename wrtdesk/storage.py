@@ -477,3 +477,52 @@ class Storage:
                     (router_id, router_id, int(ssh_port), ssh_user or "root"),
                 )
             con.commit()
+
+    def rebind_router(self, old_id: str, new_id: str) -> dict[str, Any]:
+        """Atomically move owners and subscriptions from old_id to new_id in one transaction."""
+        if not old_id or not new_id or old_id == new_id:
+            return {"ok": False, "error": "Укажите два разных router_id."}
+        with self._connect() as con:
+            try:
+                con.execute("BEGIN IMMEDIATE")
+                old_owners = [
+                    (int(r[0]), str(r[1] or ""))
+                    for r in con.execute(
+                        "SELECT telegram_id, username FROM router_owners WHERE router_id=?",
+                        (old_id,),
+                    ).fetchall()
+                ]
+                old_sub = con.execute("SELECT 1 FROM router_subs WHERE router_id=?", (old_id,)).fetchone()
+                old_ext = con.execute("SELECT 1 FROM external_subs WHERE router_id=?", (old_id,)).fetchone()
+                if not old_owners and not old_sub and not old_ext:
+                    con.execute("ROLLBACK")
+                    return {"ok": False, "error": f"На {old_id} нет привязанных клиентов и подписок."}
+
+                new_owners = con.execute("SELECT 1 FROM router_owners WHERE router_id=?", (new_id,)).fetchone()
+                new_sub = con.execute("SELECT 1 FROM router_subs WHERE router_id=?", (new_id,)).fetchone()
+                new_ext = con.execute("SELECT 1 FROM external_subs WHERE router_id=?", (new_id,)).fetchone()
+                if new_owners or (old_sub and new_sub) or (old_ext and new_ext):
+                    con.execute("ROLLBACK")
+                    return {
+                        "ok": False,
+                        "error": f"На целевом роутере {new_id} уже есть привязанный клиент или подписка. Сначала отвяжите его.",
+                    }
+
+                con.execute("UPDATE router_owners SET router_id=? WHERE router_id=?", (new_id, old_id))
+                if old_sub:
+                    con.execute("UPDATE router_subs SET router_id=? WHERE router_id=?", (new_id, old_id))
+                if old_ext:
+                    con.execute("UPDATE external_subs SET router_id=? WHERE router_id=?", (new_id, old_id))
+                con.commit()
+                return {
+                    "ok": True,
+                    "moved_owners": old_owners,
+                    "moved_sub": bool(old_sub),
+                    "moved_ext_sub": bool(old_ext),
+                }
+            except Exception as e:
+                try:
+                    con.execute("ROLLBACK")
+                except Exception:
+                    pass
+                return {"ok": False, "error": str(e)}

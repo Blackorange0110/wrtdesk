@@ -275,6 +275,26 @@ class IntegrationApiServer:
                     )
                     return
 
+                m_bk = re.fullmatch(r"/api/v1/routers/([^/]+)/backups/latest", self.path)
+                if m_bk:
+                    rid = urllib.parse.unquote(m_bk[1])
+                    if not is_valid_router_id(rid):
+                        self._send(400, {"ok": False, "error": "invalid router_id"})
+                        return
+                    fp = bot.diag.get_latest_backup(rid, bot.cfg.data_dir / "backups")
+                    if not fp or not fp.exists():
+                        self._send(404, {"ok": False, "error": "no backup found for router"})
+                        return
+                    data = fp.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/gzip")
+                    self.send_header("Content-Disposition", f'attachment; filename="{fp.name}"')
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+
                 self._send(404, {"ok": False, "error": "not found"})
 
             def do_POST(self) -> None:
@@ -470,6 +490,30 @@ class IntegrationApiServer:
                     self._send(400, {"ok": False, "error": f"unsupported action: {action}"})
                     return
 
+                # 5b. POST /api/v1/routers/{router_id}/backup
+                m_bkp = re.fullmatch(r"/api/v1/routers/([^/]+)/backup", self.path)
+                if m_bkp:
+                    rid = urllib.parse.unquote(m_bkp[1])
+                    if not is_valid_router_id(rid) or rid not in bot.inventory.list_routers():
+                        self._send(404, {"ok": False, "error": "router not found"})
+                        return
+                    ok, fp, summ = bot.diag.backup_router(rid, bot.cfg.data_dir / "backups")
+                    bot.storage.log_audit(0, rid, "api:backup", ok, summ[:200])
+                    if not ok or not fp:
+                        self._send(500, {"ok": False, "error": summ})
+                        return
+                    self._send(
+                        200,
+                        {
+                            "ok": True,
+                            "router_id": rid,
+                            "filename": fp.name,
+                            "size_bytes": fp.stat().st_size,
+                            "summary": summ,
+                        },
+                    )
+                    return
+
                 # 6. POST /api/v1/notify
                 if self.path == "/api/v1/notify":
                     rid = str(body.get("router_id") or "").strip()
@@ -483,6 +527,26 @@ class IntegrationApiServer:
                         if bot.tg.send_msg(oid, html.escape(text), reply_markup=bot.user_menu_kb(rid, uid=oid)).get("ok"):
                             sent += 1
                     self._send(200, {"ok": True, "sent": sent, "total_owners": len(owners)})
+                    return
+
+                m_bk = re.fullmatch(r"/api/v1/routers/([^/]+)/backups/latest", self.path)
+                if m_bk:
+                    rid = urllib.parse.unquote(m_bk[1])
+                    if not is_valid_router_id(rid):
+                        self._send(400, {"ok": False, "error": "invalid router_id"})
+                        return
+                    fp = bot.diag.get_latest_backup(rid, bot.cfg.data_dir / "backups")
+                    if not fp or not fp.exists():
+                        self._send(404, {"ok": False, "error": "no backup found for router"})
+                        return
+                    data = fp.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/gzip")
+                    self.send_header("Content-Disposition", f'attachment; filename="{fp.name}"')
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
                     return
 
                 self._send(404, {"ok": False, "error": "not found"})

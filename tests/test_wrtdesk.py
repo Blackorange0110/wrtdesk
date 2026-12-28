@@ -44,6 +44,10 @@ class FakeTelegram:
         self.callbacks.append({"cb_id": cb_id, "text": text, "alert": alert})
         return {"ok": True}
 
+    def send_document(self, chat_id: int, file_path: Any, *, caption: str = "", reply_markup: Any = None, thread_id: int | None = None, **_: Any) -> dict[str, Any]:
+        self.sent.append({"chat_id": chat_id, "document": str(file_path), "caption": caption, "thread_id": thread_id})
+        return {"ok": True}
+
     def create_forum_topic(self, chat_id: int, name: str) -> int:
         self._next_tid += 1
         self.topics[name] = self._next_tid
@@ -188,6 +192,116 @@ class WrtDeskTestSuite(unittest.TestCase):
             lines2 = ak_file.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines2), 1)
             self.assertIn("AAAAINewKey", lines2[0])
+
+    def test_backup_rotation_and_rest_api(self) -> None:
+        import io
+        import tarfile
+        from wrtdesk.http_client import HttpClient
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            info = tarfile.TarInfo("etc/config/network")
+            data = b"config interface 'lan'\n"
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        valid_gz = buf.getvalue()
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            cfg = AppConfig(
+                raw={
+                    "brand": {"name": "WrtDesk"},
+                    "modules": {"integration_api": True},
+                    "telegram": {"admin_ids": [777]},
+                    "inventory": {"mode": "agent"},
+                    "integration": {"bind_host": "127.0.0.1", "bind_port": 0},
+                },
+                env={"BOT_TOKEN": "fake", "WRTDESK_INTEGRATION_TOKEN": "bk-tok"},
+                messages=dict(DEFAULT_MESSAGES),
+                data_dir=tdir / "data",
+                config_path=tdir / "config.yaml",
+                tz=parse_tz("UTC+3"),
+            )
+            tg = FakeTelegram()
+            bot = WrtDeskBot(cfg, tg_client=tg)
+            bot.storage.upsert_managed_router("nx62-test", ssh_port=20117)
+
+            # Invalid gzip must be rejected
+            bot.diag._ssh_exec_bytes = lambda r, s, timeout=35: (True, b"not-a-valid-gzip-archive-at-all-1234567890", "")  # type: ignore[method-assign]
+            ok_bad, fp_bad, _ = bot.diag.backup_router("nx62-test", cfg.data_dir / "backups", keep=5)
+            self.assertFalse(ok_bad)
+            self.assertIsNone(fp_bad)
+
+            # Valid tar.gz + rotation keeps only 5 archives
+            bot.diag._ssh_exec_bytes = lambda r, s, timeout=35: (True, valid_gz, "")  # type: ignore[method-assign]
+            bk_dir = cfg.data_dir / "backups" / "nx62-test"
+            bk_dir.mkdir(parents=True, exist_ok=True)
+            for i in range(6):
+                p = bk_dir / f"nx62-test-20261227-00000{i}.tar.gz"
+                p.write_bytes(valid_gz)
+            ok_good, fp_good, summ = bot.diag.backup_router("nx62-test", cfg.data_dir / "backups", keep=5)
+            self.assertTrue(ok_good)
+            self.assertIsNotNone(fp_good)
+            self.assertIn("1 файлов", summ)
+            self.assertEqual(len(list(bk_dir.glob("*.tar.gz"))), 5)
+
+            # Telegram button sends document
+            bot.handle_callback({"id": "cb_bk", "from": {"id": 777}, "message": {"chat": {"id": 777}, "message_id": 10}, "data": "fix:backup:nx62-test"})
+            self.assertTrue(any("document" in m and m["document"].endswith(".tar.gz") for m in tg.sent))
+
+            # REST API POST /backup and GET /backups/latest
+            assert bot.integration_api is not None
+            _, api_port = bot.integration_api.start()
+            try:
+                hc = HttpClient()
+                hdrs = {"Authorization": "Bearer bk-tok"}
+                r1 = hc.request("POST", f"http://127.0.0.1:{api_port}/api/v1/routers/nx62-test/backup", headers=hdrs)
+                self.assertEqual(r1.status, 200)
+                self.assertTrue(r1.json()["ok"])
+                r2 = hc.request("GET", f"http://127.0.0.1:{api_port}/api/v1/routers/nx62-test/backups/latest", headers=hdrs)
+                self.assertEqual(r2.status, 200)
+                self.assertEqual(r2.body, valid_gz)
+            finally:
+                bot.integration_api.stop()
+
+    def test_rebind_router_atomic_and_conflict_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            cfg = AppConfig(
+                raw={"brand": {"name": "WrtDesk"}, "telegram": {"admin_ids": [777]}, "inventory": {"mode": "agent"}},
+                env={"BOT_TOKEN": "fake"},
+                messages=dict(DEFAULT_MESSAGES),
+                data_dir=tdir / "data",
+                config_path=tdir / "config.yaml",
+                tz=parse_tz("UTC+3"),
+            )
+            tg = FakeTelegram()
+            bot = WrtDeskBot(cfg, tg_client=tg)
+            bot.storage.upsert_managed_router("old-r", ssh_port=20101)
+            bot.storage.upsert_managed_router("new-r", ssh_port=20102)
+            bot.storage.upsert_managed_router("busy-r", ssh_port=20103)
+
+            bot.storage.bind_owner("old-r", 5001, "alice")
+            bot.storage.set_router_sub("old-r", "http_header", "sub_alice", "Alice")
+            bot.storage.bind_owner("busy-r", 5002, "bob")
+
+            # Conflict on busy-r must roll back completely
+            res_conf = bot.storage.rebind_router("old-r", "busy-r")
+            self.assertFalse(res_conf["ok"])
+            self.assertEqual(bot.storage.get_user_routers(5001), ["old-r"])
+            self.assertEqual(bot.storage.get_user_routers(5002), ["busy-r"])
+
+            # Interactive /rebind old-r new-r -> confirm with notify
+            bot.handle_message({"chat": {"id": 777, "type": "private"}, "from": {"id": 777}, "text": "/rebind old-r new-r"})
+            cb_notify = tg.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+            self.assertTrue(cb_notify.startswith("rb:notify:"))
+            bot.handle_callback({"id": "cb_rb", "from": {"id": 777}, "message": {"chat": {"id": 777}, "message_id": 11}, "data": cb_notify})
+
+            self.assertEqual(bot.storage.get_user_routers(5001), ["new-r"])
+            self.assertEqual(bot.storage.get_router_owners("old-r"), [])
+            self.assertIsNotNone(bot.storage.get_router_sub("new-r"))
+            self.assertIsNone(bot.storage.get_router_sub("old-r"))
+            self.assertTrue(any(m["chat_id"] == 5001 and "new-r" in m["text"] for m in tg.sent))
 
     def test_end_to_end_agent_yaml_and_http_header_subs(self) -> None:
         with tempfile.TemporaryDirectory() as td:
