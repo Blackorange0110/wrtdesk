@@ -695,6 +695,9 @@ class WrtDeskBot:
         if text.startswith("/start"):
             self._awaiting_support.discard(uid)
             parts = text.split(None, 1)
+            if len(parts) == 2 and parts[1].strip() == "mobile" and self.is_admin(uid):
+                self._send_mobile_connect(chat_id, None, uid, None)
+                return
             if len(parts) == 2 and parts[1].startswith("bind_"):
                 raw_tok = parts[1][5:].strip()
                 status, rid = self.storage.consume_bind_token(raw_tok, self.cfg.bind_ttl_sec)
@@ -1222,7 +1225,11 @@ class WrtDeskBot:
     def _send_mobile_connect(self, chat_id: int, msg_id: int | None, uid: int, thread_id: int | None) -> None:
         kb = {"inline_keyboard": [[{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}]]}
         if chat_id != uid:
-            self.tg.edit_msg(chat_id, msg_id, "🔒 Из соображений безопасности ссылки подключения к приложению выдаются <b>только в личном чате с ботом</b>. Напишите <code>/mobile</code> боту в личку.", reply_markup=kb, thread_id=thread_id)
+            rows_grp: list[list[dict[str, Any]]] = []
+            if self.tg.bot_username:
+                rows_grp.append([{"text": "💬 Открыть личный чат с ботом", "url": f"https://t.me/{self.tg.bot_username}?start=mobile"}])
+            rows_grp.append([{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}])
+            self.tg.edit_msg(chat_id, msg_id, "🔒 Из соображений безопасности ссылки подключения к приложению выдаются <b>только в личном чате с ботом</b>.\n\nНажмите кнопку ниже — откроется личка с ботом и сразу появятся ссылки:", reply_markup={"inline_keyboard": rows_grp}, thread_id=thread_id)
             return
         int_cfg = self.cfg.raw.get("integration") or {}
         pub_url = str(int_cfg.get("public_api_url") or "").strip().rstrip("/")
