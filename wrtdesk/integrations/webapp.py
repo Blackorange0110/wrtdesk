@@ -240,7 +240,20 @@ body::before{
 .card:active{transform:scale(.99)}
 @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
-.c-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.c-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.c-head-l{display:flex;align-items:center;gap:11px;min-width:0;flex:1}
+.r-ava{
+  width:44px;height:44px;border-radius:11px;flex-shrink:0;
+  background:radial-gradient(circle at 30% 20%, rgba(255,255,255,.07), rgba(9,9,11,.9));
+  border:1px solid var(--border);display:grid;place-items:center;overflow:hidden;
+  transition:border-color .18s,transform .18s;
+}
+.card:hover .r-ava{border-color:var(--border-hi);transform:scale(1.04)}
+.r-ava svg{width:36px;height:36px;display:block}
+.r-ava-sm{width:32px;height:32px;border-radius:8px}
+.r-ava-sm svg{width:26px;height:26px}
+.r-ava-lg{width:54px;height:54px;border-radius:14px}
+.r-ava-lg svg{width:44px;height:44px}
 .c-name{font-size:15px;font-weight:650;letter-spacing:-.015em;display:flex;align-items:center;gap:8px;min-width:0}
 .c-name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .c-status{
@@ -252,7 +265,8 @@ body::before{
 .c-status.off{background:var(--red-soft);color:var(--red)}
 .c-status.mesh{background:rgba(161,161,170,.12);color:var(--sub)}
 
-.c-model{font-size:12px;color:var(--dim);margin:4px 0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-model{font-size:11.5px;color:var(--dim);margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-gap{height:12px}
 
 /* Mini telemetry meters inside card */
 .meters{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
@@ -482,6 +496,7 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
     <div class="d-hero">
       <div class="d-hero-left">
         <button class="ibtn" id="btn-back" title="Назад"><svg class="ico" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <div class="r-ava r-ava-lg" id="d-ava"></div>
         <div>
           <h2 id="d-name">Router</h2>
           <div class="d-sub" id="d-sub">OpenWrt</div>
@@ -802,6 +817,89 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
     }
   }
 
+  function routerAvatarSvg(model, id, ledColor){
+    const m = (String(model||'') + ' ' + String(id||'')).toLowerCase();
+    const led = ledColor || '#10B981';
+    // 1. Cudy TR3000 — compact pocket travel router with 2 foldable antennas
+    if (m.includes('tr3000')) {
+      return `<svg viewBox="0 0 48 48" fill="none">
+        <rect x="8" y="8" width="4" height="22" rx="2" fill="#52525B" stroke="#71717A" stroke-width="1"/>
+        <rect x="36" y="8" width="4" height="22" rx="2" fill="#52525B" stroke="#71717A" stroke-width="1"/>
+        <rect x="11" y="20" width="26" height="19" rx="5" fill="#27272A" stroke="#52525B" stroke-width="1.4"/>
+        <rect x="14" y="23" width="20" height="5" rx="2" fill="#18181B"/>
+        <circle cx="18" cy="33" r="2" fill="${led}"/><circle cx="24" cy="33" r="1.5" fill="#38BDF8" opacity=".8"/>
+        <rect x="29" y="32" width="5" height="2" rx="1" fill="#52525B"/>
+      </svg>`;
+    }
+    // 2. Xiaomi Redmi AX6S / RB03 — sleek matte black body with 6 tall antennas
+    if (m.includes('ax6s') || m.includes('rb03') || m.includes('ax3200')) {
+      return `<svg viewBox="0 0 48 48" fill="none">
+        <path d="M8 28L6 9M14 27L13 7M21 26V6M27 26V6M34 27L35 7M40 28L42 9" stroke="#71717A" stroke-width="2.1" stroke-linecap="round"/>
+        <path d="M6 30L10 25H38L42 30V36C42 37.7 40.7 39 39 39H9C7.3 39 6 37.7 6 36V30Z" fill="#1F1F23" stroke="#52525B" stroke-width="1.3"/>
+        <path d="M10 31H38" stroke="#3F3F46" stroke-width="1"/>
+        <circle cx="19" cy="35" r="1.8" fill="${led}"/><circle cx="29" cy="35" r="1.5" fill="#38BDF8" opacity=".75"/>
+      </svg>`;
+    }
+    // 3. Xiaomi Mi Router AX3000T — crisp white minimalist body with 4 flat antennas
+    if (m.includes('ax3000t') || m.includes('ax3000')) {
+      return `<svg viewBox="0 0 48 48" fill="none">
+        <rect x="8" y="8" width="3.2" height="20" rx="1.6" fill="#D4D4D8"/>
+        <rect x="17" y="7" width="3.2" height="20" rx="1.6" fill="#E4E4E7"/>
+        <rect x="27.8" y="7" width="3.2" height="20" rx="1.6" fill="#E4E4E7"/>
+        <rect x="36.8" y="8" width="3.2" height="20" rx="1.6" fill="#D4D4D8"/>
+        <rect x="6" y="27" width="36" height="11" rx="3.5" fill="#E4E4E7" stroke="#A1A1AA" stroke-width="1.2"/>
+        <rect x="10" y="31.5" width="16" height="2" rx="1" fill="#A1A1AA" opacity=".6"/>
+        <circle cx="35" cy="32.5" r="2" fill="${led}"/>
+      </svg>`;
+    }
+    // 4. Netcore N60 Pro — dark graphite aggressive Wi-Fi 6 chassis with 5 antennas
+    if (m.includes('n60') || m.includes('netcore')) {
+      return `<svg viewBox="0 0 48 48" fill="none">
+        <path d="M7 29L4 10M15 27L13 8M24 26V6M33 27L35 8M41 29L44 10" stroke="#A1A1AA" stroke-width="2.2" stroke-linecap="round"/>
+        <polygon points="5,31 11,24 37,24 43,31 40,39 8,39" fill="#18181B" stroke="#6366F1" stroke-width="1.3"/>
+        <path d="M13 30H35" stroke="#3F3F46" stroke-width="1.5" stroke-dasharray="3 2"/>
+        <circle cx="24" cy="35" r="2" fill="${led}"/>
+      </svg>`;
+    }
+    // 5. SNR-CPE-AX2 — light silver/white enterprise 4-antenna router
+    if (m.includes('snr')) {
+      return `<svg viewBox="0 0 48 48" fill="none">
+        <path d="M9 28V9M18 27V7M30 27V7M39 28V9" stroke="#CBD5E1" stroke-width="2.2" stroke-linecap="round"/>
+        <rect x="6" y="27" width="36" height="12" rx="3" fill="#CBD5E1" stroke="#94A3B8" stroke-width="1.2"/>
+        <circle cx="13" cy="33" r="1.7" fill="${led}"/><circle cx="19" cy="33" r="1.5" fill="#0EA5E9"/>
+        <circle cx="25" cy="33" r="1.5" fill="#64748B"/><rect x="31" y="31.5" width="7" height="3" rx="1" fill="#94A3B8"/>
+      </svg>`;
+    }
+    // 6. Cudy WBR3000 / WR3000S — dark Cudy body with 4 wide antennas & cyan accent
+    if (m.includes('cudy') || m.includes('wr3000') || m.includes('wbr3000')) {
+      return `<svg viewBox="0 0 48 48" fill="none">
+        <rect x="7" y="8" width="3.5" height="20" rx="1.7" fill="#52525B"/>
+        <rect x="16" y="7" width="3.5" height="20" rx="1.7" fill="#71717A"/>
+        <rect x="28.5" y="7" width="3.5" height="20" rx="1.7" fill="#71717A"/>
+        <rect x="37.5" y="8" width="3.5" height="20" rx="1.7" fill="#52525B"/>
+        <rect x="6" y="27" width="36" height="12" rx="3.5" fill="#27272A" stroke="#38BDF8" stroke-width="1.2"/>
+        <circle cx="14" cy="33" r="1.8" fill="${led}"/><circle cx="20" cy="33" r="1.5" fill="#38BDF8"/>
+        <rect x="28" y="32" width="9" height="2" rx="1" fill="#52525B"/>
+      </svg>`;
+    }
+    // 7. netis NX31 — matte black 4-paddle-antenna router
+    if (m.includes('netis') || m.includes('nx31') || m.includes('nx')) {
+      return `<svg viewBox="0 0 48 48" fill="none">
+        <path d="M8 29L6 8M17 27L16 7M31 27L32 7M40 29L42 8" stroke="#71717A" stroke-width="2.6" stroke-linecap="round"/>
+        <rect x="6" y="27" width="36" height="12" rx="4" fill="#18181B" stroke="#52525B" stroke-width="1.3"/>
+        <rect x="11" y="31" width="12" height="2.2" rx="1" fill="#3F3F46"/>
+        <circle cx="34" cy="33" r="2" fill="${led}"/><circle cx="28" cy="33" r="1.4" fill="#38BDF8" opacity=".7"/>
+      </svg>`;
+    }
+    // 8. Generic OpenWrt / Mesh tower
+    return `<svg viewBox="0 0 48 48" fill="none">
+      <path d="M12 27V10M24 27V7M36 27V10" stroke="#71717A" stroke-width="2.2" stroke-linecap="round"/>
+      <rect x="7" y="27" width="34" height="12" rx="4" fill="#27272A" stroke="#52525B" stroke-width="1.3"/>
+      <circle cx="15" cy="33" r="2" fill="${led}"/><circle cx="22" cy="33" r="1.5" fill="#38BDF8"/>
+      <rect x="29" y="32" width="7" height="2" rx="1" fill="#52525B"/>
+    </svg>`;
+  }
+
   function routerEngineBadge(r){
     if (!r.online) return {cls:'off', txt:`Offline ${fmtAge(r.age_s||0)}`};
     const rt = r.routing || {};
@@ -842,11 +940,12 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
     if (viewMode === 'tbl') {
       const rows = list.map(r => {
         const eb = routerEngineBadge(r);
+        const led = !r.online ? '#F43F5E' : (r.problem ? '#F59E0B' : '#10B981');
         const tVal = parseTemp(r.temp);
         const ov = r.health && r.health.overlay_pct != null ? r.health.overlay_pct : null;
         const own = (r.owners && r.owners.length) || 0;
         return `<tr data-rid="${esc(r.id)}">` +
-          `<td><div style="font-weight:600">${esc(r.name||r.id)}</div><div style="font-size:11.5px;color:var(--dim)">${esc(r.model||'OpenWrt')}</div></td>` +
+          `<td><div style="display:flex;align-items:center;gap:10px"><div class="r-ava r-ava-sm">${routerAvatarSvg(r.model, r.id, led)}</div><div><div style="font-weight:600">${esc(r.name||r.id)}</div><div style="font-size:11.5px;color:var(--dim)">${esc(r.model||'OpenWrt')}</div></div></div></td>` +
           `<td><span class="c-status ${eb.cls}"><span class="dot-sm" style="background:currentColor"></span>${esc(eb.txt)}</span></td>` +
           `<td class="num" style="color:var(--sub)">${r.online ? fmtUptime(r.uptime) : '—'}</td>` +
           `<td class="num" style="color:${tempColor(tVal)}">${tVal!=null ? tVal+'°C' : '—'}</td>` +
@@ -866,6 +965,7 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
     el.innerHTML = '';
     list.forEach((r, idx) => {
       const accent = !r.online ? 'var(--red)' : (r.problem ? 'var(--amber)' : 'var(--green)');
+      const led = !r.online ? '#F43F5E' : (r.problem ? '#F59E0B' : '#10B981');
       const eb = routerEngineBadge(r);
       const tVal = parseTemp(r.temp);
       const tPct = tVal != null ? Math.min(100, Math.max(8, Math.round(((tVal - 25) / 65) * 100))) : 0;
@@ -878,10 +978,16 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
       div.style.animationDelay = Math.min(idx * 18, 220) + 'ms';
       div.innerHTML =
         `<div class="c-top">` +
-          `<div class="c-name"><span>${esc(r.name||r.id)}</span></div>` +
+          `<div class="c-head-l">` +
+            `<div class="r-ava">${routerAvatarSvg(r.model, r.id, led)}</div>` +
+            `<div style="min-width:0">` +
+              `<div class="c-name"><span>${esc(r.name||r.id)}</span></div>` +
+              `<div class="c-model">${esc(r.model||'OpenWrt')}${r.name&&r.name!==r.id?' · '+esc(r.id):''}</div>` +
+            `</div>` +
+          `</div>` +
           `<span class="c-status ${eb.cls}"><span class="dot-sm" style="background:currentColor"></span>${esc(eb.txt)}</span>` +
         `</div>` +
-        `<div class="c-model">${esc(r.model||'OpenWrt')}${r.name&&r.name!==r.id?' · '+esc(r.id):''}</div>` +
+        `<div class="c-gap"></div>` +
         `<div class="meters">` +
           `<div><div class="meter-head"><span>${T('m_temp')}</span><b style="color:${tempColor(tVal)}">${tVal!=null?tVal+'°C':'—'}</b></div>` +
           `<div class="bar"><i style="width:${tPct}%;background:${tempColor(tVal)}"></i></div></div>` +
@@ -905,6 +1011,8 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
       document.getElementById('btn-dl-backup').classList.add('hidden');
       document.getElementById('d-name').textContent = r.name || r.id;
       document.getElementById('d-sub').textContent = `${r.model || 'OpenWrt'} · ${r.release || '—'}`;
+      const led = !r.online ? '#F43F5E' : (r.problem ? '#F59E0B' : '#10B981');
+      document.getElementById('d-ava').innerHTML = routerAvatarSvg(r.model, r.id, led);
       const eb = routerEngineBadge(r);
       const b = [`<span class="c-status ${eb.cls}"><span class="dot-sm" style="background:currentColor"></span>${esc(eb.txt)}</span>`];
       if (r.online) b.push(`<span class="pill num">${fmtUptime(r.uptime)}</span>`);
