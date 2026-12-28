@@ -120,3 +120,13 @@ docker compose up -d --build
 
 - ดูรายละเอียด REST API, ตัวอย่างการเชื่อมต่อกับ Remnashop / Bedolaga / n8n และการตรวจลายเซ็น HMAC-SHA256 ได้ที่ **[docs/INTEGRATION.md](INTEGRATION.md)**
 - **การอัปเดต WrtDesk บนเซิร์ฟเวอร์:** `cd /opt/wrtdesk-bot && git pull origin main && systemctl restart wrtdesk-bot` (หรือ `docker compose up -d --build`)
+
+---
+
+## 8. ฟีเจอร์ใหม่ใน `v1.1.0` — `v1.2.0`: Web SSH, LuCI Proxy, `/switch`, สำรองข้อมูลอัตโนมัติ และ `install.sh`
+
+- **ติดตั้งเซิร์ฟเวอร์ด้วยคำสั่งเดียว:** `curl -fsSL https://raw.githubusercontent.com/Blackorange0110/wrtdesk/main/scripts/install.sh | sudo bash`
+- **💻 Web SSH แบบโต้ตอบ (WSS + PTY):** เปิดเทอร์มินัลเต็มรูปแบบในเว็บแดชบอร์ด (`/api/v1/app`) รองรับสี `Tab` `Ctrl+C` `htop` `vi` และแถบปุ่มลัดสำหรับมือถือ ใช้ตั๋วแบบใช้ครั้งเดียว 45 วินาที และปิดอัตโนมัติเมื่อไม่ใช้งาน 15 นาที
+- **⚙️ เปิดหน้าแอดมิน LuCI ใน 1 คลิก:** รีเวิร์สพร็อกซีผ่านอุโมงค์ SSH ที่มีอยู่ (ตรวจจับพอร์ต `80`/`443` อัตโนมัติ) พร้อมคุกกี้ `HttpOnly; Secure` 30 นาที และปุ่มคัดลอกคำสั่ง SSH/LuCI สำหรับคอมพิวเตอร์
+- **🌐 สลับโหนดพร็อกซี (`/switch <router_id> <group> <node>`):** สลับโหนด Clash API จาก Telegram หรือ REST API ได้ทันที
+- **💾 สำรองข้อมูลอัตโนมัติรายสัปดาห์:** รัน `sysupgrade -b -` อัตโนมัติทุกเราเตอร์ที่ออนไลน์ (เก็บ 5 ไฟล์ล่าสุดต่อเครื่อง) พร้อมปุ่มดาวน์โหลด `.tar.gz` จากเว็บแดชบอร์ด

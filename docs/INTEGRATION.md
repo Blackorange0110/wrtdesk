@@ -52,7 +52,14 @@ Static PWA shell endpoints (`/api/v1/app`, `/api/v1/app/manifest.json`, `/api/v1
 | `GET` | `/api/v1/fleet` | Fleet summary + list of routers with health & owners |
 | `GET` | `/api/v1/audit` | Last 25 audit log entries |
 | `GET` | `/api/v1/routers/{id}/status` | Single router status, health, owners |
-| `POST` | `/api/v1/routers/{id}/action` | Run action: `diag`, `wifi_info`, `logs`, `auto_repair`, `podkop_restart`, `dns_restart`, `split5g`, `reboot` |
+| `POST` | `/api/v1/routers/{id}/action` | Run action: `diag`, `wifi_info`, `logs`, `auto_repair`, `routing_restart`, `dns_restart`, `proxy_nodes`, `proxy_switch`, `list_update`, `route_check`, `global_check`, `split5g`, `reboot` |
+| `POST` | `/api/v1/routers/{id}/backup` | Trigger OpenWrt `sysupgrade -b -` backup (validated `.tar.gz`, keep last 5) |
+| `GET` | `/api/v1/routers/{id}/backups/latest` | Download latest `.tar.gz` backup archive |
+| `POST` | `/api/v1/routers/{id}/ssh-ticket` | Issue one-time 45s WebSocket ticket for Web SSH |
+| `GET` | `/api/v1/ssh/{id}` | Interactive Web SSH terminal page (`xterm.js` + offline fallback) |
+| `GET` | `/api/v1/ssh/{id}/ws?ticket=...` | RFC 6455 WebSocket PTY SSH bridge |
+| `POST` | `/api/v1/routers/{id}/luci-session` | Issue one-time entry URL (`luci-enter/<id>`) -> `HttpOnly` cookie (30 min) |
+| `ANY` | `/api/v1/luci/{id}/...` | On-demand LuCI HTTP/HTTPS reverse proxy over existing reverse SSH tunnel |
 | `POST` | `/api/v1/bind-link` | Generate 1-time 7-day Telegram `/start bind_...` link |
 | `POST` | `/api/v1/owners/bind` | Bind `telegram_id` to `router_id` directly |
 | `POST` | `/api/v1/owners/unbind` | Unbind `telegram_id` (all or specific `router_id`) |
@@ -101,6 +108,45 @@ curl -X POST https://desk.example.com/api/v1/notify \
   -H "Content-Type: application/json" \
   -d '{"router_id": "office-ax3000", "text": "✅ Подписка продлена на 30 дней!"}'
 ```
+
+### B. Ready-to-Use Recipe: "My Router (OpenWrt)" Tab for Remnawave / Bedolaga Shop Bots
+
+Many VPN shop bots (Remnawave Minishop, Bedolaga, `rw-custom-subpage`) show a **"Router (OpenWrt)"** tab with setup guides, but cannot inspect or fix real hardware. You can turn that tab into a live self-service portal in 2 steps:
+
+1. **When a customer clicks "📡 Мой роутер" in your shop bot**, generate a personal 1-time bind link (if not bound yet) and redirect them to your WrtDesk Telegram bot:
+
+```python
+import requests
+
+WRTDESK_API = "https://desk.example.com/api/v1"
+HEADERS = {"Authorization": f"Bearer {WRTDESK_TOKEN}"}
+
+def get_router_button(router_id: str, sub_ref: str, expire_ts: int, shop_renew_url: str) -> dict:
+    # 1. Keep subscription status & renewal link in sync
+    requests.post(f"{WRTDESK_API}/subscriptions/sync", headers=HEADERS, json={
+        "router_id": router_id,
+        "expire_ts": expire_ts,
+        "enabled": True,
+        "billing_url": shop_renew_url,
+    }, timeout=8)
+
+    # 2. Fetch live router health for badge in shop UI
+    st = requests.get(f"{WRTDESK_API}/routers/{router_id}/status", headers=HEADERS, timeout=8).json()
+    online = st.get("router", {}).get("online", False)
+
+    # 3. Get 1-tap Telegram link to WrtDesk customer cabinet
+    link = requests.post(f"{WRTDESK_API}/bind-link", headers=HEADERS, json={
+        "router_id": router_id,
+        "sub_ref": sub_ref,
+    }, timeout=8).json()["bind_url"]
+
+    return {
+        "text": f"{'🟢' if online else '🔴'} Управление моим роутером",
+        "url": link,
+    }
+```
+
+2. **For shop admins**, add an admin-only button linking directly to the WrtDesk Web Dashboard (`https://desk.example.com/api/v1/app#token=<WRTDESK_INTEGRATION_TOKEN>`) — giving instant access to fleet health, 1-click backups, **Web SSH**, and **LuCI**.
 
 ---
 

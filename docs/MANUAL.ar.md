@@ -120,3 +120,13 @@ docker compose up -d --build
 
 - تفاصيل REST API وأمثلة التكامل مع Remnashop و Bedolaga و n8n والتحقق من توقيع HMAC-SHA256 موجودة في **[docs/INTEGRATION.md](INTEGRATION.md)**.
 - **تحديث WrtDesk على الخادم:** `cd /opt/wrtdesk-bot && git pull origin main && systemctl restart wrtdesk-bot` (أو `docker compose up -d --build`).
+
+---
+
+## 8. الجديد في `v1.1.0` — `v1.2.0`: Web SSH وبروكسي LuCI وأمر `/switch` والنسخ التلقائي
+
+- **تثبيت الخادم بأمر واحد:** `curl -fsSL https://raw.githubusercontent.com/Blackorange0110/wrtdesk/main/scripts/install.sh | sudo bash`
+- **💻 طرفية Web SSH تفاعلية (WSS + PTY):** طرفية كاملة داخل لوحة الويب (`/api/v1/app`) مع ألوان و`Tab` و`Ctrl+C` و`htop` وشريط أزرار للهاتف، باستخدام تذكرة لمرة واحدة (45 ثانية) وإغلاق تلقائي بعد 15 دقيقة خمول.
+- **⚙️ فتح لوحة LuCI بضغطة واحدة:** بروكسي عكسي فوري عبر نفق SSH الحالي (كشف تلقائي لـ `80`/`443`) مع كوكي آمن `HttpOnly; Secure` لمدة 30 دقيقة ونسخ أمر SSH/LuCI للكمبيوتر.
+- **🌐 تبديل عقد البروكسي (`/switch <router_id> <group> <node>`):** تبديل العقدة النشطة في Clash API مباشرة من تيليغرام أو REST API.
+- **💾 نسخ احتياطي أسبوعي تلقائي:** حفظ `sysupgrade -b -` تلقائياً لجميع الراوترات المتصلة (الاحتفاظ بآخر 5 نسخ) مع زر تحميل `.tar.gz` مباشرة من لوحة الويب.

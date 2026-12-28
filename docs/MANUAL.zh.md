@@ -122,3 +122,13 @@ docker compose up -d --build
 - 外部售卖机器人（Remnashop、Bedolaga、n8n）对接与 HMAC-SHA256 验签示例请见 **[docs/INTEGRATION.md](INTEGRATION.md)**。
 - **重启本机所连路由器时的超时提示：** 如果手机正连在被重启 VPN 的同一台路由器 Wi-Fi 下，连接会短暂中断 2–5 秒，属正常现象，5–10 秒后点击“检测网络”即可。
 - **服务端更新：** `cd /opt/wrtdesk-bot && git pull origin main && systemctl restart wrtdesk-bot`（或 `docker compose up -d --build`）。
+
+---
+
+## 8. `v1.1.0` — `v1.2.0` 新特性：Web SSH、LuCI 反向代理、`/switch`、自动备份与一键安装
+
+- **一键安装脚本：** `curl -fsSL https://raw.githubusercontent.com/Blackorange0110/wrtdesk/main/scripts/install.sh | sudo bash`
+- **💻 浏览器交互式 Web SSH（WSS + PTY）：** 在 Web 面板（`/api/v1/app`）直接打开完整终端（支持彩色、`Tab`、`Ctrl+C`、`htop`、`vi` 及手机快捷按键），采用 45 秒一次性 ticket 与 15 分钟空闲自动断开。
+- **⚙️ 一键打开 LuCI 管理后台：** 基于现有反向 SSH 隧道按需转发（自动识别 `80`/`443`），30 分钟 `HttpOnly; Secure` Cookie 会话，支持 OpenWrt 23/24/25 路径重写，并支持一键复制电脑端 SSH/LuCI 命令。
+- **🌐 切换代理节点（`/switch <router_id> <group> <node>`）：** 直接通过 Telegram 或 REST API 切换 Clash API 节点。
+- **💾 定时全网自动备份：** 支持每周定时对所有在线路由器执行 `sysupgrade -b -`（每台保留最近 5 份），并支持在 Web 面板直接下载 `.tar.gz`。

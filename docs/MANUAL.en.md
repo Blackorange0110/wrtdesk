@@ -199,3 +199,13 @@ Run `/mobile` in a **private chat** with the bot as an admin:
 - See [docs/INTEGRATION.md](INTEGRATION.md) for REST API endpoints, Remnashop / Bedolaga / n8n recipes, and HMAC-SHA256 webhook verification.
 - **Self-router restart timeout:** if your phone is connected to the Wi-Fi of the *same* router whose Podkop/Tachyon you restart, the TCP session briefly drops while the restart completes on the router — just tap **Check Internet** after 5–10 seconds.
 - **Updating WrtDesk on the server:** `cd /opt/wrtdesk-bot && git pull origin main && systemctl restart wrtdesk-bot` (or `docker compose up -d --build`).
+
+---
+
+## 8. What's New in `v1.1.0` — `v1.2.0`: Web SSH, LuCI Proxy, `/switch`, Auto-Backups & `install.sh`
+
+- **1-Command Installer:** `curl -fsSL https://raw.githubusercontent.com/Blackorange0110/wrtdesk/main/scripts/install.sh | sudo bash`
+- **💻 Interactive Web SSH (WSS + PTY):** Full terminal in the Web Dashboard (`/api/v1/app`) with colors, `Tab`, `Ctrl+C`, `htop`, `vi`, mobile quick-key bar, one-time 45s ticket, and 15-minute idle auto-close.
+- **⚙️ 1-Click LuCI Reverse Proxy:** On-demand SSH port-forward (`80`/`443` auto-detect) with `HttpOnly; Secure` 30-min cookie session, OpenWrt 23/24/25 path rewriting, and 1-click PC SSH/LuCI command copy. *(Configure `nginx` with WebSocket `Upgrade/Connection`, `proxy_read_timeout 960s` on `/ssh/`, `burst=120` on `/luci/`, and `X-WrtDesk-Prefix` header.)*
+- **🌐 Proxy Switching (`/switch <router_id> <group> <node>`):** Switch active Clash API selector nodes from Telegram or REST API.
+- **💾 Scheduled Fleet Auto-Backups:** Weekly automatic `sysupgrade -b -` backups across all online routers (keep last 5 per router) + direct `.tar.gz` download button in the Web Dashboard.

@@ -252,3 +252,25 @@ server {
   git pull origin main
   systemctl restart wrtdesk-bot   # или: docker compose up -d --build
   ```
+
+---
+
+## 9. Новое в `v1.1.0` — `v1.2.0`: Web SSH, LuCI-прокси, `/switch`, автобэкапы и `install.sh`
+
+### 🚀 Установка сервера в 1 команду (`scripts/install.sh`)
+```bash
+curl -fsSL https://raw.githubusercontent.com/Blackorange0110/wrtdesk/main/scripts/install.sh | sudo bash
+```
+Скрипт сам установит зависимости, сгенерирует токены, настроит `systemd` и проверит конфигурацию через `wrtdesk doctor`.
+
+### 💻 Интерактивный Web SSH и ⚙️ Админка LuCI в браузере
+В веб-панели (`/api/v1/app`) в карточке любого онлайн-роутера появился блок **«Удалённый доступ»** (только для администраторов, на самих роутерах ничего менять не нужно):
+- **⚙️ Админка LuCI:** поднимает временный локальный SSH-туннель (`80`/`443` автодетект) и открывает LuCI через встроенный reverse-proxy. Авторизация через одноразовую входную ссылку → `HttpOnly; Secure` cookie (30 мин), туннель закрывается автоматически через 15 мин простоя.
+- **💻 Web SSH:** настоящий интерактивный PTY-терминал поверх WebSocket (`wss://`) с цветами, `Tab`, `Ctrl+C`, `htop`, `vi`, `logread -f` и панелью быстрых клавиш для телефона. Использует одноразовый 45-секундный ticket (основной токен не передаётся в URL).
+- **📋 Команда SSH / LuCI для ПК:** копирует готовую команду `ssh -J ... -L 8080:127.0.0.1:80 ...` в буфер обмена.
+
+> Для работы Web SSH и LuCI за `nginx` добавьте в `location` для `/api/v1/ssh/` заголовки `proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade"; proxy_read_timeout 960s;`, а для всех `location` — `proxy_set_header X-WrtDesk-Prefix /<ваш_скрытый_префикс>;` (и `burst=120 nodelay` для `/luci/`).
+
+### 🌐 Переключение прокси-ноды (`/switch`) и еженедельные автобэкапы
+- **`/switch <router_id> <group> <node>`** — переключение активной ноды в Clash API (`Selector`) прямо из Telegram-бота или REST API (`action: proxy_switch`).
+- **Еженедельные автобэкапы:** в `config.yaml` в секции `backups` можно включить автоматическое снятие `sysupgrade -b -` по расписанию (например, каждое воскресенье в `04:00`) со всех онлайн-роутеров с ротацией последних 5 архивов.
