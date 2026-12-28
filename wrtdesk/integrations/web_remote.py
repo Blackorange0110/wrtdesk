@@ -111,6 +111,7 @@ class _LuciTunnel:
         self.remote_port = remote_port
         self.proc = proc
         self.last_used = time.monotonic()
+        self.sem = threading.Semaphore(4)
 
     @property
     def alive(self) -> bool:
@@ -229,6 +230,13 @@ class RemoteSessionManager:
             self._luci_sessions[sid] = (router_id, now + LUCI_SESSION_TTL)
             return True
 
+    def get_tunnel_sem(self, router_id: str) -> threading.Semaphore:
+        with self._lock:
+            t = self._tunnels.get(router_id)
+            if t:
+                return t.sem
+        return threading.Semaphore(4)
+
     # --- On-demand LuCI SSH port-forward ---
     def ensure_luci_tunnel(self, router: "RouterRecord", remote_port: int = 80) -> tuple[bool, int, str]:
         with self._lock:
@@ -289,15 +297,19 @@ class RemoteSessionManager:
 # ---------------------------------------------------------------------------
 
 def rewrite_luci_text(text: str, ext_base: str) -> str:
-    """Rewrite root-relative LuCI URLs (/cgi-bin/luci, /luci-static, /ubus) to ext_base."""
+    """Rewrite root-relative LuCI URLs (/cgi-bin/luci, /luci-static, /ubus), including JSON-escaped \\/ forms."""
     base = ext_base.rstrip("/")
-    # Avoid double-rewriting if ext_base already precedes the path
+    base_esc = base.replace("/", r"\/")
     for prefix in ("/cgi-bin/luci", "/luci-static/", "/ubus"):
-        # Replace quoted or attribute forms: "/cgi-bin/luci, '/cgi-bin/luci, =/cgi-bin/luci, url(/luci-static/
+        # Standard HTML/JS/CSS forms
         text = text.replace(f'"{prefix}', f'"{base}{prefix}')
         text = text.replace(f"'{prefix}", f"'{base}{prefix}")
         text = text.replace(f"({prefix}", f"({base}{prefix}")
         text = text.replace(f"={prefix}", f"={base}{prefix}")
+        # JSON-escaped forms used by OpenWrt 24/25 LuCI: "resource": "\/luci-static\/resources"
+        prefix_esc = prefix.replace("/", r"\/")
+        text = text.replace(f'"{prefix_esc}', f'"{base_esc}{prefix_esc}')
+        text = text.replace(f"'{prefix_esc}", f"'{base_esc}{prefix_esc}")
     return text
 
 
@@ -361,19 +373,30 @@ def proxy_luci_request(
 
     target_path = subpath if subpath.startswith("/") else "/" + subpath
 
+    sem = mgr.get_tunnel_sem(router.id)
+
     def _do_upstream(port: int, use_https: bool) -> tuple[int, str, list[tuple[str, str]], bytes]:
-        if use_https:
-            ctx = ssl._create_unverified_context()
-            conn: http.client.HTTPConnection = http.client.HTTPSConnection("127.0.0.1", port, timeout=25, context=ctx)
-        else:
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=25)
-        try:
-            conn.request(method, target_path, body=body if body else None, headers=fwd_headers)
-            resp = conn.getresponse()
-            raw = resp.read()
-            return resp.status, resp.reason, resp.getheaders(), raw
-        finally:
-            conn.close()
+        last_err: Exception | None = None
+        for attempt in range(3):
+            with sem:
+                if use_https:
+                    ctx = ssl._create_unverified_context()
+                    conn: http.client.HTTPConnection = http.client.HTTPSConnection("127.0.0.1", port, timeout=25, context=ctx)
+                else:
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=25)
+                try:
+                    conn.request(method, target_path, body=body if body else None, headers=fwd_headers)
+                    resp = conn.getresponse()
+                    raw = resp.read()
+                    return resp.status, resp.reason, resp.getheaders(), raw
+                except (http.client.HTTPException, OSError) as e:
+                    last_err = e
+                finally:
+                    conn.close()
+            if attempt < 2:
+                time.sleep(0.15 * (attempt + 1))
+        assert last_err is not None
+        raise last_err
 
     try:
         status, _reason, resp_headers, resp_body = _do_upstream(local_port, False)

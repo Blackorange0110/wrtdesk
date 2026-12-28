@@ -545,12 +545,15 @@ routers:
         ext = "/wd-secret/api/v1/luci/my-r1"
         sample_html = (
             '<link href="/luci-static/bootstrap/cascade.css">'
-            '<script>L.env={"ubuspath":"/ubus/","scriptname":"/cgi-bin/luci"};</script>'
+            '<script>L = new LuCI({"media":"\\/luci-static\\/bootstrap","resource":"\\/luci-static\\/resources","scriptname":"\\/cgi-bin\\/luci","ubuspath":"\\/ubus\\/"});</script>'
             '<form action="/cgi-bin/luci/admin"></form>'
         )
         rw = rewrite_luci_text(sample_html, ext)
+        ext_esc = ext.replace("/", r"\/")
         self.assertIn(f'href="{ext}/luci-static/bootstrap/cascade.css"', rw)
-        self.assertIn(f'"ubuspath":"{ext}/ubus/"', rw)
+        self.assertIn(f'"resource":"{ext_esc}\\/luci-static\\/resources"', rw)
+        self.assertIn(f'"scriptname":"{ext_esc}\\/cgi-bin\\/luci"', rw)
+        self.assertIn(f'"ubuspath":"{ext_esc}\\/ubus\\/"', rw)
         self.assertIn(f'action="{ext}/cgi-bin/luci/admin"', rw)
         self.assertEqual(rewrite_luci_location("/cgi-bin/luci/admin", ext), f"{ext}/cgi-bin/luci/admin")
         self.assertEqual(rewrite_luci_location("http://127.0.0.1/cgi-bin/luci", ext), f"{ext}/cgi-bin/luci")
