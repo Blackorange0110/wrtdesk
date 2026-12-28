@@ -148,6 +148,8 @@ def get_router_button(router_id: str, sub_ref: str, expire_ts: int, shop_renew_u
 
 2. **For shop admins**, add an admin-only button linking directly to the WrtDesk Web Dashboard (`https://desk.example.com/api/v1/app#token=<WRTDESK_INTEGRATION_TOKEN>`) — giving instant access to fleet health, 1-click backups, **Web SSH**, and **LuCI**.
 
+> 💡 A complete runnable zero-dependency example with a built-in HMAC-SHA256 webhook receiver and `--selftest` E2E runner is available in **[examples/shop_bot_integration.py](../examples/shop_bot_integration.py)**.
+
 ---
 
 ## 5. Outbound Webhooks (HMAC-SHA256)
