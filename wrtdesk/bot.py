@@ -1239,18 +1239,23 @@ class WrtDeskBot:
             return
         ios_url = f"{pub_url}/api/v1/app#token={urllib.parse.quote(tok, safe='')}"
         android_url = f"wrtdesk://connect?url={urllib.parse.quote(pub_url, safe='')}&token={urllib.parse.quote(tok, safe='')}"
+        kb_mob = {
+            "inline_keyboard": [
+                [{"text": "🌐 Открыть веб-панель (ПК / iPhone / Mac)", "url": ios_url}],
+                [{"text": "⬅️ В панель", "callback_data": "adm:menu:0"}],
+            ]
+        }
         txt = (
-            f"📱 <b>Мобильное приложение {html.escape(self.cfg.brand_name)}</b>\n"
+            f"📱 <b>Веб-панель и приложения {html.escape(self.cfg.brand_name)}</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"🍏 <b>iPhone / iPad / Mac (Safari PWA):</b>\n"
-            f"Откройте ссылку в Safari, затем нажмите <b>«Поделиться → На экран «Домой»»</b> — появится иконка как у нативного приложения (без App Store и без Tailscale):\n"
-            f"<code>{html.escape(ios_url)}</code>\n\n"
+            f"💻 <b>ПК (Chrome / Edge / Firefox / Safari) и 🍏 Apple (PWA):</b>\n"
+            f"Нажмите кнопку <b>«🌐 Открыть веб-панель»</b> ниже — вход сработает в 1 клик (на iPhone/iPad затем нажмите «Поделиться → На экран «Домой»»).\n\n"
             f"🤖 <b>Android (WrtDesk APK):</b>\n"
             f"Нажмите или скопируйте ссылку для автонастройки приложения в 1 тап:\n"
             f"<code>{html.escape(android_url)}</code>\n\n"
-            f"🔒 <i>Ссылки содержат админ-токен — никому их не пересылайте.</i>"
+            f"🔒 <i>Ссылки и кнопка содержат админ-токен — никому их не пересылайте.</i>"
         )
-        self.tg.edit_msg(chat_id, msg_id, txt, reply_markup=kb, thread_id=thread_id)
+        self.tg.edit_msg(chat_id, msg_id, txt, reply_markup=kb_mob, thread_id=thread_id)
 
     def _start_add_router_prompt(self, chat_id: int, msg_id: int | None, uid: int, thread_id: int | None) -> None:
         self._pending_add_router[uid] = {"stage": "await_id", "ts": time.time()}
