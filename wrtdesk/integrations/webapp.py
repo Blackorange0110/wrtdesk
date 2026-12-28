@@ -301,6 +301,13 @@ dialog::backdrop{background:rgba(3,7,18,.72);backdrop-filter:blur(6px);-webkit-b
       <button class="btn" data-act="logs" data-lbl="Логи и RAM">📋 Логи и RAM</button>
     </div>
 
+    <div class="sec">Удалённый доступ</div>
+    <div class="grid2">
+      <button class="btn btn-blue" id="btn-luci">⚙️ Админка LuCI</button>
+      <button class="btn btn-blue" id="btn-ssh">💻 Web SSH</button>
+    </div>
+    <button class="btn" style="width:100%;margin-bottom:8px" id="btn-ssh-cmd">📋 Скопировать SSH / LuCI команду для ПК</button>
+
     <div class="sec">Клиент и устройство</div>
     <div class="grid2">
       <button class="btn" id="btn-backup">💾 Бэкап OpenWrt</button>
@@ -603,6 +610,47 @@ dialog::backdrop{background:rgba(3,7,18,.72);backdrop-filter:blur(6px);-webkit-b
       const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/action`, {action: 'route_check', domain: dom}, 20000);
       out.textContent = formatActionRes('route_check', res);
     } catch(e) { out.textContent = '❌ Ошибка: ' + e.message; }
+  };
+
+  document.getElementById('btn-luci').onclick = async () => {
+    if (!curRouter) return;
+    const out = document.getElementById('d-out');
+    out.textContent = `⏳ Открываю защищённую сессию LuCI для ${curRouter.id}...`;
+    const tab = window.open('about:blank', '_blank');
+    try {
+      const res = await api('POST', `/routers/${encodeURIComponent(curRouter.id)}/luci-session`, {}, 15000);
+      if (res.entry_url) {
+        const target = `${apiBase}/${res.entry_url}`;
+        if (tab) tab.location.href = target;
+        else location.href = target;
+        out.textContent = `✅ Сессия LuCI открыта (действует 30 мин, автозакрытие туннеля при простое 15 мин).`;
+        showToast('⚙️ LuCI открыт в новой вкладке');
+      } else {
+        if (tab) tab.close();
+        out.textContent = '❌ Не удалось создать сессию LuCI';
+      }
+    } catch(e) {
+      if (tab) tab.close();
+      out.textContent = '❌ Ошибка LuCI: ' + e.message;
+    }
+  };
+
+  document.getElementById('btn-ssh').onclick = () => {
+    if (!curRouter) return;
+    const url = `${apiBase}/ssh/${encodeURIComponent(curRouter.id)}`;
+    window.open(url, '_blank');
+    showToast('💻 Web SSH открыт в новой вкладке');
+  };
+
+  document.getElementById('btn-ssh-cmd').onclick = () => {
+    if (!curRouter) return;
+    const p = curRouter.ssh_port || 22;
+    const cmd = `ssh -J root@YOUR_SERVER -p ${p} -L 8080:127.0.0.1:80 root@127.0.0.1`;
+    navigator.clipboard?.writeText(cmd).then(() => {
+      showToast('📋 Команда SSH/LuCI скопирована');
+    }).catch(() => {});
+    document.getElementById('d-out').textContent =
+      `📋 Команда для терминала ПК (SSH + проброс LuCI на http://127.0.0.1:8080):\n\n${cmd}`;
   };
 
   document.getElementById('btn-backup').onclick = async () => {

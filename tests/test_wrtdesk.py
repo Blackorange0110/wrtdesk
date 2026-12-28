@@ -536,6 +536,97 @@ routers:
             hook_srv.shutdown()
             hook_srv.server_close()
 
+    def test_web_remote_ssh_tickets_and_luci_proxy_security(self) -> None:
+        import http.client
+        from wrtdesk.http_client import HttpClient
+        from wrtdesk.integrations.web_remote import rewrite_luci_location, rewrite_luci_text
+
+        # Unit check URL rewriting for LuCI HTML/JS/CSS and Location header
+        ext = "/wd-secret/api/v1/luci/my-r1"
+        sample_html = (
+            '<link href="/luci-static/bootstrap/cascade.css">'
+            '<script>L.env={"ubuspath":"/ubus/","scriptname":"/cgi-bin/luci"};</script>'
+            '<form action="/cgi-bin/luci/admin"></form>'
+        )
+        rw = rewrite_luci_text(sample_html, ext)
+        self.assertIn(f'href="{ext}/luci-static/bootstrap/cascade.css"', rw)
+        self.assertIn(f'"ubuspath":"{ext}/ubus/"', rw)
+        self.assertIn(f'action="{ext}/cgi-bin/luci/admin"', rw)
+        self.assertEqual(rewrite_luci_location("/cgi-bin/luci/admin", ext), f"{ext}/cgi-bin/luci/admin")
+        self.assertEqual(rewrite_luci_location("http://127.0.0.1/cgi-bin/luci", ext), f"{ext}/cgi-bin/luci")
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            cfg = AppConfig(
+                raw={
+                    "brand": {"name": "TestBrand"},
+                    "modules": {"integration_api": True},
+                    "telegram": {"admin_ids": [777]},
+                    "inventory": {"mode": "agent", "agent": {"enabled": True}},
+                    "integration": {"bind_host": "127.0.0.1", "bind_port": 0, "allowed_cidrs": ["127.0.0.1/8"]},
+                },
+                env={"BOT_TOKEN": "fake", "WRTDESK_INTEGRATION_TOKEN": "adm-tok-999"},
+                messages=dict(DEFAULT_MESSAGES),
+                data_dir=tdir / "data",
+                config_path=tdir / "config.yaml",
+                tz=parse_tz("UTC+3"),
+            )
+            bot = WrtDeskBot(cfg, tg_client=FakeTelegram())
+            bot.init_identity()
+            bot.storage.upsert_managed_router("my-r1", name="Router One", ssh_host="127.0.0.1", ssh_port=20101)
+            _, api_port = bot.integration_api.start()
+            try:
+                hc = HttpClient(verify_tls=False)
+                base = f"http://127.0.0.1:{api_port}"
+                hdrs = {"Authorization": "Bearer adm-tok-999"}
+
+                # 1. SSH terminal HTML page renders
+                r_page = hc.request("GET", f"{base}/api/v1/ssh/my-r1")
+                self.assertEqual(r_page.status, 200)
+                self.assertIn("Router One", r_page.text)
+
+                # 2. SSH ticket requires Bearer auth and is strictly single-use
+                r_unauth = hc.request("POST", f"{base}/api/v1/routers/my-r1/ssh-ticket", json_body={})
+                self.assertEqual(r_unauth.status, 401)
+                r_tk = hc.request("POST", f"{base}/api/v1/routers/my-r1/ssh-ticket", headers=hdrs, json_body={})
+                self.assertEqual(r_tk.status, 200)
+                ticket = r_tk.json()["ticket"]
+                self.assertTrue(bot.integration_api.remote.consume_ssh_ticket(ticket, "my-r1"))
+                self.assertFalse(bot.integration_api.remote.consume_ssh_ticket(ticket, "my-r1"))  # single-use
+                ticket2 = bot.integration_api.remote.issue_ssh_ticket("my-r1")
+                self.assertFalse(bot.integration_api.remote.consume_ssh_ticket(ticket2, "other-router"))
+                self.assertFalse(bot.integration_api.remote.consume_ssh_ticket(ticket2, "my-r1"))  # burned on mismatch
+
+                # 3. LuCI proxy rejects unauthenticated access (no cookie)
+                r_luci_noauth = hc.request("GET", f"{base}/api/v1/luci/my-r1/")
+                self.assertEqual(r_luci_noauth.status, 401)
+
+                # 4. LuCI session issuance -> one-time entry exchange -> HttpOnly cookie + 302
+                r_ls = hc.request("POST", f"{base}/api/v1/routers/my-r1/luci-session", headers=hdrs, json_body={})
+                self.assertEqual(r_ls.status, 200)
+                entry_url = r_ls.json()["entry_url"]
+
+                conn = http.client.HTTPConnection("127.0.0.1", api_port, timeout=5)
+                try:
+                    conn.request("GET", f"/api/v1/{entry_url}", headers={"X-WrtDesk-Prefix": "/wd-secret", "X-Forwarded-Proto": "https"})
+                    resp = conn.getresponse()
+                    resp.read()
+                    self.assertEqual(resp.status, 302)
+                    self.assertEqual(resp.getheader("Location"), "/wd-secret/api/v1/luci/my-r1/")
+                    sc = resp.getheader("Set-Cookie") or ""
+                    self.assertIn("wrtdesk_luci=", sc)
+                    self.assertIn("HttpOnly", sc)
+                    self.assertIn("Secure", sc)
+                    self.assertIn("Path=/wd-secret/api/v1/luci/my-r1/", sc)
+                finally:
+                    conn.close()
+
+                # Entry URL is single-use: second hit returns 401
+                r_again = hc.request("GET", f"{base}/api/v1/{entry_url}")
+                self.assertEqual(r_again.status, 401)
+            finally:
+                bot.integration_api.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

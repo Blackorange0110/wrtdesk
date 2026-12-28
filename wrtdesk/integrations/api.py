@@ -16,6 +16,14 @@ from typing import TYPE_CHECKING, Any
 
 from ..config import is_valid_router_id
 from ..http_client import HttpClient
+from .web_remote import (
+    LUCI_COOKIE_NAME,
+    LUCI_SESSION_TTL,
+    RemoteSessionManager,
+    handle_ssh_websocket,
+    proxy_luci_request,
+    render_ssh_page,
+)
 
 if TYPE_CHECKING:
     from ..bot import WrtDeskBot
@@ -93,11 +101,13 @@ class IntegrationApiServer:
                 pass
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+        self.remote = RemoteSessionManager(bot)
 
     def _make_handler(self) -> type[BaseHTTPRequestHandler]:
         bot = self.bot
         expected_token = self.token
         allowed_nets = self.allowed_nets
+        remote = self.remote
 
         class IntegrationHandler(BaseHTTPRequestHandler):
             def log_message(self, fmt: str, *args: Any) -> None:
@@ -151,31 +161,151 @@ class IntegrationApiServer:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _ext_prefix(self) -> str:
+                raw = (self.headers.get("X-WrtDesk-Prefix") or "").strip().rstrip("/")
+                if raw and not raw.startswith("/"):
+                    raw = "/" + raw
+                return raw
+
+            def _handle_luci_proxy(self, method: str) -> bool:
+                parsed = urllib.parse.urlsplit(self.path)
+                m = re.match(r"^/api/v1/luci/([^/]+)(/.*)?$", parsed.path)
+                if not m:
+                    return False
+                if not self._ip_allowed():
+                    self._send(403, {"ok": False, "error": "client IP not allowed"})
+                    return True
+                rid = urllib.parse.unquote(m[1])
+                if not is_valid_router_id(rid):
+                    self._send(400, {"ok": False, "error": "invalid router_id"})
+                    return True
+                cookie_hdr = self.headers.get("Cookie") or ""
+                if not remote.validate_luci_cookie(cookie_hdr, rid):
+                    msg = (
+                        "<html><body style='background:#070B14;color:#F1F5F9;font-family:sans-serif;padding:40px;text-align:center'>"
+                        "<h2>🔒 Сессия LuCI истекла</h2>"
+                        "<p style='color:#94A3B8'>Откройте роутер заново через веб-панель WrtDesk (кнопка «⚙️ Админка LuCI»).</p>"
+                        "</body></html>"
+                    ).encode("utf-8")
+                    self._send_raw(401, msg, "text/html; charset=utf-8")
+                    return True
+                router = bot.inventory.get_router(rid)
+                if not router:
+                    self._send(404, {"ok": False, "error": "router not found"})
+                    return True
+                subpath = m[2] or "/"
+                if parsed.query:
+                    subpath = f"{subpath}?{parsed.query}"
+                ext_base = f"{self._ext_prefix()}/api/v1/luci/{urllib.parse.quote(rid, safe='')}"
+                proxy_luci_request(self, remote, router, subpath, ext_base, method)
+                return True
+
+            def do_PUT(self) -> None:
+                if not self._handle_luci_proxy("PUT"):
+                    self._send(404, {"ok": False, "error": "not found"})
+
+            def do_DELETE(self) -> None:
+                if not self._handle_luci_proxy("DELETE"):
+                    self._send(404, {"ok": False, "error": "not found"})
+
+            def do_HEAD(self) -> None:
+                if not self._handle_luci_proxy("HEAD"):
+                    self._send(404, {"ok": False, "error": "not found"})
+
+            def do_OPTIONS(self) -> None:
+                if not self._handle_luci_proxy("OPTIONS"):
+                    self._send(404, {"ok": False, "error": "not found"})
+
             def do_GET(self) -> None:
-                if self.path == "/api/v1/health":
+                if self._handle_luci_proxy("GET"):
+                    return
+                parsed = urllib.parse.urlsplit(self.path)
+                path_only = parsed.path
+
+                if path_only == "/api/v1/health":
                     self._send(200, {"ok": True, "service": "wrtdesk-integration-api"})
                     return
-                if self.path in ("/api/v1/app", "/api/v1/app/"):
+                if path_only in ("/api/v1/app", "/api/v1/app/"):
                     if not self._ip_allowed():
                         self._send(403, {"ok": False, "error": "client IP not allowed"})
                         return
                     from .webapp import PWA_HTML
                     self._send_raw(200, PWA_HTML.encode("utf-8"), "text/html; charset=utf-8")
                     return
-                if self.path == "/api/v1/app/manifest.json":
+                if path_only == "/api/v1/app/manifest.json":
                     if not self._ip_allowed():
                         self._send(403, {"ok": False, "error": "client IP not allowed"})
                         return
                     from .webapp import MANIFEST_JSON
                     self._send_raw(200, MANIFEST_JSON.encode("utf-8"), "application/manifest+json; charset=utf-8")
                     return
-                if self.path == "/api/v1/app/icon.svg":
+                if path_only == "/api/v1/app/icon.svg":
                     if not self._ip_allowed():
                         self._send(403, {"ok": False, "error": "client IP not allowed"})
                         return
                     from .webapp import APP_ICON_SVG
                     self._send_raw(200, APP_ICON_SVG.encode("utf-8"), "image/svg+xml; charset=utf-8")
                     return
+
+                # LuCI one-time entry -> sets HttpOnly cookie scoped to /luci/<rid>/ and redirects
+                m_enter = re.fullmatch(r"/api/v1/luci-enter/([A-Za-z0-9_-]+)", path_only)
+                if m_enter:
+                    if not self._ip_allowed():
+                        self._send(403, {"ok": False, "error": "client IP not allowed"})
+                        return
+                    ex = remote.exchange_luci_entry(m_enter[1])
+                    if not ex:
+                        msg = b"<html><body style='background:#070B14;color:#F1F5F9;font-family:sans-serif;padding:40px;text-align:center'><h2>Link expired</h2><p>Open LuCI again from WrtDesk.</p></body></html>"
+                        self._send_raw(401, msg, "text/html; charset=utf-8")
+                        return
+                    rid, sid = ex
+                    ext_base = f"{self._ext_prefix()}/api/v1/luci/{urllib.parse.quote(rid, safe='')}/"
+                    is_https = (self.headers.get("X-Forwarded-Proto") or "").lower() == "https"
+                    cookie = f"{LUCI_COOKIE_NAME}={sid}; Path={ext_base}; Max-Age={LUCI_SESSION_TTL}; HttpOnly; SameSite=Lax"
+                    if is_https:
+                        cookie += "; Secure"
+                    self.send_response(302)
+                    self.send_header("Set-Cookie", cookie)
+                    self.send_header("Location", ext_base)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+                # Web SSH HTML terminal page (authenticates via JS localStorage token -> POST ssh-ticket)
+                m_ssh_page = re.fullmatch(r"/api/v1/ssh/([^/]+)/?", path_only)
+                if m_ssh_page:
+                    if not self._ip_allowed():
+                        self._send(403, {"ok": False, "error": "client IP not allowed"})
+                        return
+                    rid = urllib.parse.unquote(m_ssh_page[1])
+                    if not is_valid_router_id(rid):
+                        self._send(400, {"ok": False, "error": "invalid router_id"})
+                        return
+                    r = bot.inventory.get_router(rid)
+                    rname = (r.name or r.id) if r else rid
+                    self._send_raw(200, render_ssh_page(rid, rname).encode("utf-8"), "text/html; charset=utf-8")
+                    return
+
+                # Web SSH WebSocket endpoint (authenticated by one-time ticket)
+                m_ssh_ws = re.fullmatch(r"/api/v1/ssh/([^/]+)/ws", path_only)
+                if m_ssh_ws:
+                    if not self._ip_allowed():
+                        self._send(403, {"ok": False, "error": "client IP not allowed"})
+                        return
+                    rid = urllib.parse.unquote(m_ssh_ws[1])
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    ticket = (qs.get("ticket") or [""])[0]
+                    if not is_valid_router_id(rid) or not remote.consume_ssh_ticket(ticket, rid):
+                        self._send(401, {"ok": False, "error": "invalid or expired ssh ticket"})
+                        return
+                    router = bot.inventory.get_router(rid)
+                    if not router:
+                        self._send(404, {"ok": False, "error": "router not found"})
+                        return
+                    handle_ssh_websocket(self, bot, router)
+                    return
+
                 if not self._auth_ok():
                     return
 
@@ -205,6 +335,7 @@ class IntegrationApiServer:
                                 "release": r.release,
                                 "uptime": r.uptime,
                                 "temp": r.temp,
+                                "ssh_port": r.port,
                                 "routing": r.routing,
                                 "podkop": r.podkop,
                                 "tailscale": r.tailscale,
@@ -266,6 +397,7 @@ class IntegrationApiServer:
                                 "release": r.release,
                                 "uptime": r.uptime,
                                 "temp": r.temp,
+                                "ssh_port": r.port,
                                 "routing": r.routing,
                                 "podkop": r.podkop,
                                 "health": r.health,
@@ -298,6 +430,8 @@ class IntegrationApiServer:
                 self._send(404, {"ok": False, "error": "not found"})
 
             def do_POST(self) -> None:
+                if self._handle_luci_proxy("POST"):
+                    return
                 # 0. Native WrtDesk Agent heartbeat (separate agent bearer token)
                 if self.path == "/api/agent/heartbeat":
                     agent_tok = bot.cfg.agent_token or expected_token
@@ -521,6 +655,29 @@ class IntegrationApiServer:
                     )
                     return
 
+                # 5c. POST /api/v1/routers/{router_id}/ssh-ticket (one-time WS ticket for Web SSH)
+                m_ssh_tk = re.fullmatch(r"/api/v1/routers/([^/]+)/ssh-ticket", self.path)
+                if m_ssh_tk:
+                    rid = urllib.parse.unquote(m_ssh_tk[1])
+                    if not is_valid_router_id(rid) or rid not in bot.inventory.list_routers():
+                        self._send(404, {"ok": False, "error": "router not found"})
+                        return
+                    ticket = remote.issue_ssh_ticket(rid)
+                    self._send(200, {"ok": True, "router_id": rid, "ticket": ticket})
+                    return
+
+                # 5d. POST /api/v1/routers/{router_id}/luci-session (one-time entry URL -> HttpOnly cookie)
+                m_luci_s = re.fullmatch(r"/api/v1/routers/([^/]+)/luci-session", self.path)
+                if m_luci_s:
+                    rid = urllib.parse.unquote(m_luci_s[1])
+                    if not is_valid_router_id(rid) or rid not in bot.inventory.list_routers():
+                        self._send(404, {"ok": False, "error": "router not found"})
+                        return
+                    entry = remote.issue_luci_entry(rid)
+                    bot.storage.log_audit(0, rid, "api:luci_open", True, "web session")
+                    self._send(200, {"ok": True, "router_id": rid, "entry_url": f"luci-enter/{entry}"})
+                    return
+
                 # 6. POST /api/v1/notify
                 if self.path == "/api/v1/notify":
                     rid = str(body.get("router_id") or "").strip()
@@ -569,6 +726,7 @@ class IntegrationApiServer:
         return str(actual_host), int(actual_port)
 
     def stop(self) -> None:
+        self.remote.close_all()
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()
