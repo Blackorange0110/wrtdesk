@@ -183,11 +183,13 @@ After clicking a one-time `/bind` link, the router owner gets 5 safe buttons:
 
 ---
 
-## 6. Mobile Apps (`/mobile`)
+## 6. Web Dashboard (PC) & Mobile Apps (`/mobile`)
+
+> **Important:** opening `https://<your-domain>/api/v1/app` directly without a token intentionally returns **`HTTP 401: unauthorized`** to protect fleet data. Always use the 1-tap link from **`/mobile`** in a **private chat** with the bot (or click `⚙️` and paste `WRTDESK_INTEGRATION_TOKEN`).
 
 Run `/mobile` in a **private chat** with the bot as an admin:
 
-- **🍏 Apple (iPhone / iPad / Mac — Safari PWA):** open the link in Safari (the `#token=` fragment stays in the browser and is never sent to the server), then tap **Share → Add to Home Screen** for a full-screen native-like app without the App Store.
+- **💻 Desktop Browser (Windows / Mac / Linux) & 🍏 Apple (iPhone / iPad / Mac — Safari PWA):** open the first link (`#token=...`) in any desktop browser or Safari (the `#token=` fragment stays in the browser and is never sent to the server). On iPhone/iPad, tap **Share → Add to Home Screen** for a full-screen native-like app without the App Store.
 - **🤖 Android (`ru.wrtdesk.app`):** install `WrtDesk-v1.0.0.apk` (~32 KB, 0 external libraries) and tap the `wrtdesk://connect?...` link for 1-tap setup.
 
 ---

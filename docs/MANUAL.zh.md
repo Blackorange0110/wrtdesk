@@ -106,11 +106,13 @@ docker compose up -d --build
 
 ---
 
-## 6. 移动端应用（`/mobile`）
+## 6. Web 网页管理面板（电脑端）与移动端应用（`/mobile`）
+
+> **重要提示：** 直接访问不带令牌的 `https://<您的域名>/api/v1/app` 时，服务器会刻意返回 **`HTTP 401: unauthorized`** 以保护路由器数据。请务必在机器人**私聊**中发送 **`/mobile`** 获取一键登录链接（或点击页面右上角 `⚙️` 手动粘贴 `WRTDESK_INTEGRATION_TOKEN`）。
 
 管理员在机器人**私聊**中发送 `/mobile` 即可获取一键配置链接：
 
-- **🍏 Apple（iPhone / iPad / Mac — Safari PWA）：** 用 Safari 打开链接（`#token=` 仅保存在本地浏览器，绝不发往服务器），点击 **共享 → 添加到主屏幕**，即可像原生 App 一样全屏运行，无需 App Store。
+- **💻 电脑浏览器（Windows / Mac / Linux）与 🍏 Apple（iPhone / iPad / Mac — Safari PWA）：** 用任意桌面浏览器或 Safari 打开第一个链接（`#token=` 仅保存在本地浏览器，绝不发往服务器）。在 iPhone/iPad 上点击 **共享 → 添加到主屏幕**，即可像原生 App 一样全屏运行，无需 App Store。
 - **🤖 Android（`ru.wrtdesk.app`）：** 安装 `WrtDesk-v1.0.0.apk`（仅 32 KB，零外部依赖），点击 `wrtdesk://connect?...` 链接即可一键完成配置。
 
 ---
